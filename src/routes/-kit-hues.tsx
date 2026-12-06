@@ -1,13 +1,18 @@
+import { useState } from 'react'
 import type { CategoryIcon } from '../data/categories.ts'
+import { type Emblem, emblems, type Palette, palettes } from '../data/looks.ts'
 import { Card } from '../ui/card.tsx'
 import { BlendChart, type Slice } from '../ui/charts/blend.tsx'
+import { LineChart } from '../ui/charts/line.tsx'
 import { type Hue, hues } from '../ui/hues.ts'
+import { Icon } from '../ui/icon.tsx'
+import { emblemIcons, swatches } from '../ui/looks.ts'
 import { MeshCard } from '../ui/mesh-card.tsx'
 import { Stat } from '../ui/page.tsx'
 import { Tile } from '../ui/tile.tsx'
 import { icons } from './-categories.tsx'
 import { glyphOf } from './-institutions.tsx'
-import { Money } from './-money.tsx'
+import { Money, useScale } from './-money.tsx'
 
 export type Seed = { name: string; icon: CategoryIcon; hue: Hue }
 
@@ -163,7 +168,68 @@ const mixes: readonly Spend[] = [
   { Salary: 50, Freelance: 20, Interest: 15, Groceries: 15 },
 ]
 
+const day = 86_400_000
+const start = Date.UTC(2026, 2, 25)
+const daily = Array.from({ length: 180 }, (_, index) => ({
+  time: start + index * day,
+  value: 48_000 + index * 55 + 7_000 * Math.sin(index / 19) + 2_600 * Math.sin(index / 5),
+}))
+
 const money = (value: number) => <Money value={value} />
+
+function Looks() {
+  const [shown, show] = useState<Palette>('aurora')
+  const [chosen, choose] = useState<Emblem>('rocket')
+  return (
+    <Card
+      title="Card looks"
+      description={`${palettes.length} palettes and ${emblems.length} icons, one of each picked at random for a new account`}
+    >
+      <div className="flex gap-6">
+        <div className="w-90 shrink-0">
+          <MeshCard
+            palette={shown}
+            name="Savings"
+            face={{ glyph: emblemIcons[chosen], balance: <Money value={313.12} /> }}
+          />
+        </div>
+        <div className="grid flex-1 grid-cols-3 content-start gap-1">
+          {palettes.map((palette) => (
+            <button
+              key={palette}
+              type="button"
+              aria-pressed={palette === shown}
+              onClick={() => show(palette)}
+              className="flex h-8 items-center gap-2 rounded-control px-2 text-dim capitalize transition hover:bg-fill/50 hover:text-ink aria-pressed:bg-fill aria-pressed:text-ink"
+            >
+              <svg viewBox="0 0 4 1" className="h-3 w-12 shrink-0 rounded-chip" aria-hidden="true">
+                {swatches[palette].map((color, index) => (
+                  <rect key={color} x={index} width={1} height={1} fill={color} />
+                ))}
+              </svg>
+              {palette}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {emblems.map((emblem) => (
+          <button
+            key={emblem}
+            type="button"
+            title={emblem}
+            aria-label={emblem}
+            aria-pressed={emblem === chosen}
+            onClick={() => choose(emblem)}
+            className="flex size-10 items-center justify-center rounded-control text-dim transition hover:bg-fill/50 hover:text-ink aria-pressed:bg-fill aria-pressed:text-ink"
+          >
+            <Icon icon={emblemIcons[emblem]} />
+          </button>
+        ))}
+      </div>
+    </Card>
+  )
+}
 
 export function KitHues() {
   return (
@@ -210,6 +276,13 @@ export function KitHues() {
           )}
         </div>
       </Card>
+    </>
+  )
+}
+
+export function KitCards() {
+  return (
+    <>
       <Card title="Cards" description="Colors split by each category's share, hover to tilt">
         <div className="grid grid-cols-2 gap-6">
           {cards.map(({ label, slices, institution, account, balance }) => (
@@ -230,6 +303,7 @@ export function KitHues() {
           ))}
         </div>
       </Card>
+      <Looks />
       <Card
         title="Every hue"
         description="Ten hues around the wheel, one spot each, the most the mesh takes"
@@ -250,12 +324,23 @@ export function KitHues() {
           </Card>
         )
       })}
+    </>
+  )
+}
+
+export function KitCharts() {
+  const scale = useScale('USD')
+  return (
+    <>
       <Card>
         <Stat label="Spent this week" value={<Money value={total} />} />
         <BlendChart columns={week} format={money} />
       </Card>
       <Card title="Spending by month" description="Each bar blends its categories by share">
         <BlendChart columns={year} format={money} />
+      </Card>
+      <Card title="Net worth" description="Dotted fill">
+        <LineChart data={daily} x="time" y="value" label="Net worth" scale={scale} format={money} />
       </Card>
     </>
   )

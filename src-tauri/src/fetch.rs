@@ -1,5 +1,5 @@
 use reqwest::Client;
-use reqwest::header::{HeaderMap, RETRY_AFTER};
+use reqwest::header::{HeaderMap, RETRY_AFTER, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::time::Duration;
@@ -12,6 +12,7 @@ pub enum Provider {
     Frankfurter,
     Llama,
     Publicnode,
+    Routescan,
 }
 
 impl Provider {
@@ -37,7 +38,25 @@ impl Provider {
                 }
                 ("publicnode", format!("https://{rest}-rpc.publicnode.com"))
             }
+            Provider::Routescan => {
+                let word =
+                    |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'=' | b'&');
+                let query = rest
+                    .strip_prefix("1?")
+                    .filter(|query| !query.is_empty() && query.bytes().all(word))
+                    .ok_or("invalid routescan query")?;
+                (
+                    "routescan",
+                    format!(
+                        "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?{query}"
+                    ),
+                )
+            }
         })
+    }
+
+    fn agent(self) -> Option<&'static str> {
+        matches!(self, Provider::Routescan).then_some("reqwest")
     }
 }
 
@@ -94,6 +113,10 @@ pub async fn fetch(
         Some(body) => client.post(url).json(body),
         None => client.get(url),
     };
+    let request = match provider.agent() {
+        Some(agent) => request.header(USER_AGENT, agent),
+        None => request,
+    };
     let response = request
         .send()
         .await
@@ -139,6 +162,21 @@ mod tests {
             Provider::Coingecko.endpoint("coins").unwrap_err(),
             "invalid path: coins"
         );
+        assert_eq!(
+            Provider::Routescan
+                .endpoint("/1?module=proxy&action=eth_blockNumber")
+                .unwrap()
+                .1,
+            "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=proxy&action=eth_blockNumber"
+        );
+        for path in ["/2?module=proxy", "/1?", "/1?a=b#c", "/1/evil.com?a=b"] {
+            assert_eq!(
+                Provider::Routescan.endpoint(path).unwrap_err(),
+                "invalid routescan query"
+            );
+        }
+        assert_eq!(Provider::Routescan.agent(), Some("reqwest"));
+        assert_eq!(Provider::Llama.agent(), None);
     }
 
     #[test]

@@ -26,6 +26,8 @@ export const account = (id: string, institutionId: string, address: Address | nu
   name: id,
   kind: address ? ('evm' as const) : ('manual' as const),
   address,
+  palette: 'aurora' as const,
+  emblem: 'rocket' as const,
   updatedAt: 1,
 })
 

@@ -41,6 +41,7 @@ function Category() {
       action={<Actions label="Category actions" items={categoryCommands(category)} />}
     >
       <Summary
+        key={category.id}
         label={category.type === 'income' ? 'Received' : 'Spent'}
         total={counted ? total : undefined}
         rows={rows}

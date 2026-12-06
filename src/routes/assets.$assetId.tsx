@@ -38,10 +38,10 @@ function AssetPage() {
   )
   return (
     <Page title={name} lead={<TokenIcon key={id} id={id} symbol={symbol} size="lg" />}>
-      <div className="flex flex-wrap gap-x-12 gap-y-4">
-        <Stat label="Value" value={<Money value={value} />} />
-        <Stat label="Amount" value={<Amount value={amount} id={id} symbol={symbol} />} />
-        <Stat label="Price" value={<Money value={price} format="price" />} />
+      <div key={id} className="flex flex-wrap gap-x-12 gap-y-4">
+        <Stat label="Value" value={<Money value={value} live />} />
+        <Stat label="Amount" value={<Amount value={amount} id={id} symbol={symbol} live />} />
+        <Stat label="Price" value={<Money value={price} format="price" live />} />
       </div>
       <Section title="Held in">
         <Table

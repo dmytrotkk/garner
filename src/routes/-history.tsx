@@ -18,7 +18,7 @@ export function History({ label, value, history: { currency, points }, action, c
   return (
     <Card>
       <div className="flex items-start justify-between gap-4">
-        <Stat label={label} value={<Money value={value} />} />
+        <Stat label={label} value={<Money value={value} live />} />
         {action}
       </div>
       {children ??

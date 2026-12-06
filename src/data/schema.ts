@@ -1,9 +1,12 @@
 import { type Compilable, type RawBuilder, sql } from 'kysely'
 import type { CategoryIcon } from './categories.ts'
 import { builder, type Db, type Migration } from './db.ts'
+import { type Emblem, emblems, type Palette, palettes } from './looks.ts'
 import type { MerchantKind } from './merchants.ts'
+import type { Exchange } from './roles.ts'
 
 export type Address = `0x${string}`
+export type Hash = `0x${string}`
 export type Day = `${number}-${number}-${number}`
 export type CanonicalId = `coingecko:${string}` | `fiat:${string}`
 export type DeploymentId = `eip155:${number}/${'native' | `erc20:${string}`}`
@@ -22,6 +25,8 @@ type AccountBase = {
   id: string
   institutionId: string
   name: string
+  palette: Palette
+  emblem: Emblem
   updatedAt: number
 }
 
@@ -120,6 +125,48 @@ export type Merchant = { id: string; name: string; kind: MerchantKind; updatedAt
 
 type IdentityRow = { party: string; merchantId: string | null; source: Source }
 
+export type TxRow = {
+  chain: number
+  hash: Hash
+  block: number
+  position: number
+  time: number
+  sender: Address
+  target: Address | null
+  created: Address | null
+  value: string
+  input: Hash
+  status: 'success' | 'reverted'
+  fee: string
+  logs: string
+  calls: string
+}
+
+export type TouchRow = {
+  chain: number
+  hash: Hash
+  accountId: string
+  block: number
+  time: number
+  signed: number
+  hits: string
+}
+
+export type CrawlRow = {
+  accountId: string
+  chain: number
+  state: 'listing' | 'listed'
+  block: number
+  held: string | null
+}
+
+type TagRow = {
+  chain: number
+  address: Address
+  kind: 'external' | 'exchange'
+  exchange: Exchange | null
+}
+
 export type Schema = {
   institution: Institution
   account: AccountRow
@@ -139,6 +186,10 @@ export type Schema = {
   note: Note
   merchant: Merchant
   identity: IdentityRow
+  tx: TxRow
+  touch: TouchRow
+  crawl: CrawlRow
+  tag: TagRow
 }
 
 export const q = builder<Schema>()
@@ -179,6 +230,20 @@ export const quote = (rows: readonly Price[]) =>
     cross join asset on asset.id = j.value ->> 'assetId'
     where j.value ->> 'usd' >= 0
     on conflict (assetId, day) do update set usd = excluded.usd`)
+
+const shuffle = (column: 'palette' | 'emblem', keys: readonly string[]) =>
+  `update account set ${column} = pick.value from (
+    select ranked.id, choice.value from (
+      select id, institutionId, row_number() over (partition by institutionId order by random()) - 1 as n
+      from account
+    ) as ranked
+    join (
+      select institution.id as institutionId, value,
+        row_number() over (partition by institution.id order by random()) - 1 as n
+      from institution, json_each('${JSON.stringify(keys)}')
+    ) as choice on choice.institutionId = ranked.institutionId and choice.n = ranked.n % ${keys.length}
+  ) as pick
+  where pick.id = account.id`
 
 export const migrations: readonly Migration[] = [
   [
@@ -466,5 +531,58 @@ export const migrations: readonly Migration[] = [
       primary key (fromId, toId),
       check (fromId <> toId)
     ) strict, without rowid`,
+  ],
+  [
+    `create table tx (
+      chain integer not null check (chain > 0),
+      hash text not null check (length(hash) = 66 and hash = lower(hash)),
+      block integer not null check (block >= 0),
+      position integer not null check (position >= 0),
+      time integer not null check (time > 0),
+      sender text not null check (sender = lower(sender)),
+      target text check (target = lower(target)),
+      created text check (created = lower(created)),
+      value text not null check (value <> '' and value not glob '*[^0-9]*'),
+      input text not null,
+      status text not null check (status in ('success', 'reverted')),
+      fee text not null check (fee <> '' and fee not glob '*[^0-9]*'),
+      logs text not null check (json_type(logs) = 'array'),
+      calls text not null check (json_type(calls) = 'array'),
+      primary key (chain, hash),
+      check (target is null or created is null)
+    ) strict`,
+    `create table touch (
+      chain integer not null check (chain > 0),
+      hash text not null check (length(hash) = 66 and hash = lower(hash)),
+      accountId text not null references account (id) on delete cascade,
+      block integer not null check (block >= 0),
+      time integer not null check (time > 0),
+      signed integer not null check (signed in (0, 1)),
+      hits text not null check (json_type(hits) = 'array'),
+      primary key (chain, hash, accountId)
+    ) strict, without rowid`,
+    `create table crawl (
+      accountId text not null references account (id) on delete cascade,
+      chain integer not null check (chain > 0),
+      state text not null check (state in ('listing', 'listed')),
+      block integer not null check (block >= 0),
+      held text check (held is null or json_type(held) = 'object'),
+      primary key (accountId, chain),
+      check ((state = 'listed') = (held is not null))
+    ) strict, without rowid`,
+    `create table tag (
+      chain integer not null check (chain > 0),
+      address text not null check (address = lower(address)),
+      kind text not null check (kind in ('external', 'exchange')),
+      exchange text check (exchange in ('Coinbase', 'Kraken', 'Binance', 'Other')),
+      primary key (chain, address),
+      check ((kind = 'exchange') = (exchange is not null))
+    ) strict, without rowid`,
+  ],
+  [
+    `alter table account add column palette text not null default '${palettes[0]}'`,
+    `alter table account add column emblem text not null default '${emblems[0]}'`,
+    shuffle('palette', palettes),
+    shuffle('emblem', emblems),
   ],
 ]

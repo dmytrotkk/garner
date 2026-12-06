@@ -35,7 +35,7 @@ export function host(): Plugin {
   return {
     name: 'garner-host',
     async configureServer(server) {
-      const sql = sqlite('data/garner.db')
+      const sql = sqlite(process.env.GARNER_DB ?? 'data/garner.db')
       const db = createDb(sql)
       const token = await secret()
       const address = () => new URL(`host/mcp/${token}`, server.resolvedUrls?.local[0]).href

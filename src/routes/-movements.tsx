@@ -23,6 +23,7 @@ import { Card } from '../ui/card.tsx'
 import { BlendChart } from '../ui/charts/blend.tsx'
 import { Ring } from '../ui/charts/ring.tsx'
 import { type Column, DataTable, type Fold, type Group } from '../ui/data-table.tsx'
+import { Morph } from '../ui/morph.tsx'
 import { Stat } from '../ui/page.tsx'
 import { Blank, Tile } from '../ui/tile.tsx'
 import { Tooltip } from '../ui/tooltip.tsx'
@@ -102,12 +103,10 @@ export function recent(
       counts[row.assignment.categoryId] = (counts[row.assignment.categoryId] ?? 0) + 1
     else if (row.kind === 'transfer' && row.transfer.state === 'paired') paired++
   }
-  return [
-    ...sliced(byCategory, counts),
-    ...(paired
-      ? [{ key: 'transfer', label: 'Transfer', hue: 'brass' as const, value: paired }]
-      : []),
-  ]
+  const counted = sliced(byCategory, counts)
+  return counted.length && paired
+    ? [...counted, { key: 'transfer', label: 'Transfer', hue: 'brass' as const, value: paired }]
+    : counted
 }
 
 type SummaryProps = {
@@ -118,13 +117,13 @@ type SummaryProps = {
 }
 
 export function Summary({ label, total, rows, currency }: SummaryProps) {
-  const money = (amount: number) => <Money value={{ amount, currency }} />
+  const money = (amount: number) => <Money value={{ amount, currency }} live />
   const last = rows[0]?.time
   return (
     <Card>
       <div className="grid grid-cols-4 gap-4">
         {total !== undefined && <Stat label={label} value={money(total)} />}
-        <Stat label="Movements" value={quantity(rows.length)} />
+        <Stat label="Movements" value={<Morph text={quantity(rows.length)} />} />
         {total !== undefined && (
           <Stat label="Average" value={rows.length ? money(total / rows.length) : dash} />
         )}

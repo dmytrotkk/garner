@@ -11,6 +11,7 @@ test('settings have defaults, persist, and fall back on a value this version doe
     currency: 'USD',
     privacy: false,
     syncedAt: null,
+    explorer: null,
     coinListFailure: null,
   })
 
@@ -20,6 +21,7 @@ test('settings have defaults, persist, and fall back on a value this version doe
     currency: 'EUR',
     privacy: false,
     syncedAt: null,
+    explorer: null,
     coinListFailure: null,
   })
   expect(await db.read(q.selectFrom('setting').select('updatedAt').orderBy('key'))).toEqual([
@@ -32,6 +34,7 @@ test('settings have defaults, persist, and fall back on a value this version doe
     currency: 'USD',
     privacy: false,
     syncedAt: null,
+    explorer: null,
     coinListFailure: null,
   })
 })

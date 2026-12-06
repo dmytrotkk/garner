@@ -82,6 +82,7 @@ const data = [
   line(rtf('Prices and token logos from DefiLlama')),
   line(rtf('Exchange rates from the European Central Bank via Frankfurter, cross rates derived')),
   line(rtf('Balances read through PublicNode')),
+  line(link('https://routescan.io', 'Powered by Routescan.io APIs')),
   small('Shown as is, not financial advice', '\\qc\\sb120'),
 ]
 const licenses = [...notices]

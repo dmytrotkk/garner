@@ -8,12 +8,11 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { createFileRoute } from '@tanstack/react-router'
-
 import { Route as rootRouteImport } from './routes/__root.tsx'
 import { Route as IndexRouteImport } from './routes/index.tsx'
 import { Route as CategoriesRouteImport } from './routes/categories.tsx'
 import { Route as CryptoRouteImport } from './routes/crypto.tsx'
+import { Route as DiscoveryRouteImport } from './routes/discovery.tsx'
 import { Route as FiatRouteImport } from './routes/fiat.tsx'
 import { Route as MovementsRouteImport } from './routes/movements.tsx'
 import { Route as SettingsRouteImport } from './routes/settings.tsx'
@@ -21,9 +20,9 @@ import { Route as AccountsAccountIdRouteImport } from './routes/accounts.$accoun
 import { Route as AssetsAssetIdRouteImport } from './routes/assets.$assetId.tsx'
 import { Route as CategoriesCategoryIdRouteImport } from './routes/categories_.$categoryId.tsx'
 import { Route as InstitutionsInstitutionIdRouteImport } from './routes/institutions.$institutionId.tsx'
+import { Route as KitIndexRouteImport } from './routes/kit.index.tsx'
+import { Route as KitEntryRouteImport } from './routes/kit.$entry.tsx'
 import { Route as MerchantsMerchantIdRouteImport } from './routes/merchants.$merchantId.tsx'
-
-const KitLazyRouteImport = createFileRoute('/kit')()
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,16 +39,16 @@ const CryptoRoute = CryptoRouteImport.update({
   path: '/crypto',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DiscoveryRoute = DiscoveryRouteImport.update({
+  id: '/discovery',
+  path: '/discovery',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FiatRoute = FiatRouteImport.update({
   id: '/fiat',
   path: '/fiat',
   getParentRoute: () => rootRouteImport,
 } as any)
-const KitLazyRoute = KitLazyRouteImport.update({
-  id: '/kit',
-  path: '/kit',
-  getParentRoute: () => rootRouteImport,
-} as any).lazy(() => import('./routes/kit.lazy.tsx').then((d) => d.Route))
 const MovementsRoute = MovementsRouteImport.update({
   id: '/movements',
   path: '/movements',
@@ -81,6 +80,18 @@ const InstitutionsInstitutionIdRoute =
     path: '/institutions/$institutionId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const KitIndexRoute = KitIndexRouteImport.update({
+  id: '/kit/',
+  path: '/kit/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KitEntryRoute = KitEntryRouteImport.update({
+  id: '/kit/$entry',
+  path: '/kit/$entry',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() =>
+  import('./routes/kit.$entry.lazy.tsx').then((d) => d.Route),
+)
 const MerchantsMerchantIdRoute = MerchantsMerchantIdRouteImport.update({
   id: '/merchants/$merchantId',
   path: '/merchants/$merchantId',
@@ -91,44 +102,50 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/categories': typeof CategoriesRoute
   '/crypto': typeof CryptoRoute
+  '/discovery': typeof DiscoveryRoute
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
   '/settings': typeof SettingsRoute
-  '/kit': typeof KitLazyRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
   '/categories/$categoryId': typeof CategoriesCategoryIdRoute
   '/institutions/$institutionId': typeof InstitutionsInstitutionIdRoute
+  '/kit/$entry': typeof KitEntryRoute
   '/merchants/$merchantId': typeof MerchantsMerchantIdRoute
+  '/kit/': typeof KitIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/categories': typeof CategoriesRoute
   '/crypto': typeof CryptoRoute
+  '/discovery': typeof DiscoveryRoute
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
   '/settings': typeof SettingsRoute
-  '/kit': typeof KitLazyRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
   '/categories/$categoryId': typeof CategoriesCategoryIdRoute
   '/institutions/$institutionId': typeof InstitutionsInstitutionIdRoute
+  '/kit/$entry': typeof KitEntryRoute
   '/merchants/$merchantId': typeof MerchantsMerchantIdRoute
+  '/kit': typeof KitIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/categories': typeof CategoriesRoute
   '/crypto': typeof CryptoRoute
+  '/discovery': typeof DiscoveryRoute
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
   '/settings': typeof SettingsRoute
-  '/kit': typeof KitLazyRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
   '/categories_/$categoryId': typeof CategoriesCategoryIdRoute
   '/institutions/$institutionId': typeof InstitutionsInstitutionIdRoute
+  '/kit/$entry': typeof KitEntryRoute
   '/merchants/$merchantId': typeof MerchantsMerchantIdRoute
+  '/kit/': typeof KitIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -136,58 +153,66 @@ export interface FileRouteTypes {
     | '/'
     | '/categories'
     | '/crypto'
+    | '/discovery'
     | '/fiat'
     | '/movements'
     | '/settings'
-    | '/kit'
     | '/accounts/$accountId'
     | '/assets/$assetId'
     | '/categories/$categoryId'
     | '/institutions/$institutionId'
+    | '/kit/$entry'
     | '/merchants/$merchantId'
+    | '/kit/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/categories'
     | '/crypto'
+    | '/discovery'
     | '/fiat'
     | '/movements'
     | '/settings'
-    | '/kit'
     | '/accounts/$accountId'
     | '/assets/$assetId'
     | '/categories/$categoryId'
     | '/institutions/$institutionId'
+    | '/kit/$entry'
     | '/merchants/$merchantId'
+    | '/kit'
   id:
     | '__root__'
     | '/'
     | '/categories'
     | '/crypto'
+    | '/discovery'
     | '/fiat'
     | '/movements'
     | '/settings'
-    | '/kit'
     | '/accounts/$accountId'
     | '/assets/$assetId'
     | '/categories_/$categoryId'
     | '/institutions/$institutionId'
+    | '/kit/$entry'
     | '/merchants/$merchantId'
+    | '/kit/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CategoriesRoute: typeof CategoriesRoute
   CryptoRoute: typeof CryptoRoute
+  DiscoveryRoute: typeof DiscoveryRoute
   FiatRoute: typeof FiatRoute
   MovementsRoute: typeof MovementsRoute
   SettingsRoute: typeof SettingsRoute
-  KitLazyRoute: typeof KitLazyRoute
   AccountsAccountIdRoute: typeof AccountsAccountIdRoute
   AssetsAssetIdRoute: typeof AssetsAssetIdRoute
   CategoriesCategoryIdRoute: typeof CategoriesCategoryIdRoute
   InstitutionsInstitutionIdRoute: typeof InstitutionsInstitutionIdRoute
+  KitEntryRoute: typeof KitEntryRoute
   MerchantsMerchantIdRoute: typeof MerchantsMerchantIdRoute
+  KitIndexRoute: typeof KitIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -213,18 +238,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CryptoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/discovery': {
+      id: '/discovery'
+      path: '/discovery'
+      fullPath: '/discovery'
+      preLoaderRoute: typeof DiscoveryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/fiat': {
       id: '/fiat'
       path: '/fiat'
       fullPath: '/fiat'
       preLoaderRoute: typeof FiatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kit': {
-      id: '/kit'
-      path: '/kit'
-      fullPath: '/kit'
-      preLoaderRoute: typeof KitLazyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/movements': {
@@ -269,6 +294,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InstitutionsInstitutionIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/kit/': {
+      id: '/kit/'
+      path: '/kit'
+      fullPath: '/kit/'
+      preLoaderRoute: typeof KitIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/kit/$entry': {
+      id: '/kit/$entry'
+      path: '/kit/$entry'
+      fullPath: '/kit/$entry'
+      preLoaderRoute: typeof KitEntryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/merchants/$merchantId': {
       id: '/merchants/$merchantId'
       path: '/merchants/$merchantId'
@@ -283,15 +322,17 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CategoriesRoute: CategoriesRoute,
   CryptoRoute: CryptoRoute,
+  DiscoveryRoute: DiscoveryRoute,
   FiatRoute: FiatRoute,
   MovementsRoute: MovementsRoute,
   SettingsRoute: SettingsRoute,
-  KitLazyRoute: KitLazyRoute,
   AccountsAccountIdRoute: AccountsAccountIdRoute,
   AssetsAssetIdRoute: AssetsAssetIdRoute,
   CategoriesCategoryIdRoute: CategoriesCategoryIdRoute,
   InstitutionsInstitutionIdRoute: InstitutionsInstitutionIdRoute,
+  KitEntryRoute: KitEntryRoute,
   MerchantsMerchantIdRoute: MerchantsMerchantIdRoute,
+  KitIndexRoute: KitIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

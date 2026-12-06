@@ -212,7 +212,7 @@ export function KitMerchants() {
   const merchant = merchants.find(({ name }) => name === picked)
   return (
     <>
-      <Section title="Merchants, with kind icons">
+      <Section title="With kind icons">
         <DataTable
           columns={withIcons}
           rows={merchants}
@@ -220,7 +220,7 @@ export function KitMerchants() {
           initial={{ id: 'spent', desc: true }}
         />
       </Section>
-      <Section title="Merchants, without icons">
+      <Section title="Without icons">
         <DataTable
           columns={withoutIcons}
           rows={merchants}

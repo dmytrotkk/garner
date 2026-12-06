@@ -20,6 +20,7 @@ import type { Item } from '../ui/charts/frame.tsx'
 import { type Node, SankeyChart } from '../ui/charts/sankey.tsx'
 import { color, type Hue } from '../ui/hues.ts'
 import { Icon } from '../ui/icon.tsx'
+import { Morph } from '../ui/morph.tsx'
 import { Segmented } from '../ui/segmented.tsx'
 import { hues } from './-categories.tsx'
 import { root } from './-data.ts'
@@ -27,18 +28,53 @@ import { Money, useCompact } from './-money.tsx'
 
 type Props = { rows: readonly Movement[]; context: Valuation; scope: Scope; initial: Range }
 
-type Pick = Grain | 'custom'
-
-const grains: readonly { value: Pick; label: string }[] = [
+const grains: readonly { value: Grain; label: string }[] = [
   { value: 'month', label: 'Month' },
   { value: 'quarter', label: 'Quarter' },
   { value: 'year', label: 'Year' },
 ]
 
-const days = ({ from, to }: Range) => ({
-  from: dayOf(Date.parse(`${from}-01`)),
-  to: dayOf(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5)), 0)),
-})
+export const spanned = ({ from, to }: Range) =>
+  named({
+    from: dayOf(Date.parse(`${from}-01`)),
+    to: dayOf(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5)), 0)),
+  })
+
+export function Period({ range, onChange }: { range: Range; onChange: (range: Range) => void }) {
+  const now = monthAt(Date.now())
+  return (
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Previous period"
+          onClick={() => onChange(shift(range, -1))}
+        >
+          <Icon icon={ArrowLeft01Icon} />
+        </Button>
+        <span className="min-w-28 text-center text-caption font-medium">
+          <Morph text={spanned(range)} />
+        </span>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Next period"
+          disabled={range.to >= now}
+          onClick={() => onChange(shift(range, 1))}
+        >
+          <Icon icon={ArrowRight01Icon} />
+        </Button>
+      </div>
+      <Segmented
+        label="Period"
+        value={grainOf(range) ?? null}
+        options={grains}
+        onChange={(next) => onChange(period(next, range.to))}
+      />
+    </div>
+  )
+}
 
 export function Cashflow({ rows, context, scope, initial }: Props) {
   const { institutions, accounts, byCategory, merchants } = root.useLoaderData()
@@ -110,40 +146,9 @@ export function Cashflow({ rows, context, scope, initial }: Props) {
         : undefined
     return { key: id, label: `${prefix}${name(ref)}`, hue: hue(ref, leaf), ...(items && { items }) }
   })
-  const now = monthAt(Date.now())
-  const grain = grainOf(range) ?? 'custom'
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Previous period"
-            onClick={() => setRange(shift(range, -1))}
-          >
-            <Icon icon={ArrowLeft01Icon} />
-          </Button>
-          <span className="min-w-28 text-center text-caption font-medium">
-            {named(days(range))}
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Next period"
-            disabled={range.to >= now}
-            onClick={() => setRange(shift(range, 1))}
-          >
-            <Icon icon={ArrowRight01Icon} />
-          </Button>
-        </div>
-        <Segmented
-          label="Period"
-          value={grain}
-          options={grains}
-          onChange={(next) => next !== 'custom' && setRange(period(next, range.to))}
-        />
-      </div>
+      <Period range={range} onChange={setRange} />
       <div className="h-96">
         {flow.edges.length ? (
           <SankeyChart
@@ -153,7 +158,7 @@ export function Cashflow({ rows, context, scope, initial }: Props) {
             compact={compact}
           />
         ) : (
-          <p className="text-dim">No movements in {named(days(range))}.</p>
+          <p className="text-dim">No movements in {spanned(range)}.</p>
         )}
       </div>
       {flow.unpriced > 0 && (

@@ -16,7 +16,7 @@ import { Cashflow } from './-cashflow.tsx'
 import { accountCommands, importCommands, institutionCommands } from './-commands.tsx'
 import { root } from './-data.ts'
 import { History } from './-history.tsx'
-import { glyphOf } from './-institutions.tsx'
+import { faceOf } from './-institutions.tsx'
 import { Money } from './-money.tsx'
 import { monthly, recent } from './-movements.tsx'
 import { useNotices } from './-notices.tsx'
@@ -60,7 +60,6 @@ function InstitutionPage() {
   const add = commands.find(({ id }) => id.startsWith('add-account '))
   const rest = commands.filter((command) => command !== add)
   const notices = useNotices()
-  const glyph = glyphOf(institution)
 
   return (
     <Page
@@ -69,6 +68,7 @@ function InstitutionPage() {
       notices={files.length ? notices : undefined}
     >
       <History
+        key={institution.id}
         label="Total"
         value={institution.value}
         history={past}
@@ -107,9 +107,12 @@ function InstitutionPage() {
                 {...menuOn(accountCommands(account))}
               >
                 <MeshCard
-                  slices={own.length ? own : [{ hue: 'gray', value: 1 }]}
+                  {...(own.length ? { slices: own } : { palette: account.palette })}
                   name={account.name}
-                  face={{ glyph, balance: <Money value={account.value} /> }}
+                  face={{
+                    glyph: faceOf(institution.name, account.emblem),
+                    balance: <Money value={account.value} />,
+                  }}
                 />
               </Link>
             )

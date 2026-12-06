@@ -18,6 +18,16 @@
   }
 }
 
+@utility slide {
+  transition-property: translate, width;
+  transition-duration: 250ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0ms;
+  }
+}
+
 @theme {
   --*: initial;
   --spacing: 0.25rem;
@@ -100,6 +110,10 @@
 
   button {
     @apply select-none;
+  }
+
+  ::placeholder {
+    @apply text-ink/25;
   }
 
   a,

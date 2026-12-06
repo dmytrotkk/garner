@@ -3,14 +3,15 @@ import type { Assignable, CategoryRow, MerchantRow, RuleRow } from '../data/cate
 import type { Proposal } from '../data/flows.ts'
 import type { Identity, Movement, MovementKey } from '../data/ledger.ts'
 import type { AccountView, InstitutionView, Position } from '../data/portfolio.ts'
-import type { Account, Institution, ManualAccount } from '../data/schema.ts'
+import type { Account, Address, Institution, ManualAccount } from '../data/schema.ts'
 import type { LegKey } from '../data/transfers.ts'
 
 export type ManualView = Extract<AccountView, { kind: 'manual' }>
 
 export type Prompt =
   | { kind: 'add-institution' }
-  | { kind: 'add-account' | 'rename-institution'; institution: Institution }
+  | { kind: 'add-account'; institution: Institution; address?: Address }
+  | { kind: 'rename-institution'; institution: Institution }
   | { kind: 'remove-institution'; institution: InstitutionView }
   | { kind: 'rename-account' | 'remove-account'; account: Account }
   | { kind: 'add-holding'; account: ManualView }

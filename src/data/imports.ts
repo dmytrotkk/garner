@@ -2,6 +2,7 @@ import { sql } from 'kysely'
 import { uuidv7 } from '../core/id.ts'
 import type { Db } from './db.ts'
 import { type Coverage, fold } from './ledger.ts'
+import { look } from './looks.ts'
 import { activobank } from './parsers/activobank.ts'
 import { revolut } from './parsers/revolut.ts'
 import { santander } from './parsers/santander.ts'
@@ -89,6 +90,9 @@ const stored = (institutionId: string) =>
 
 export const imports = (db: Db, institutionId: string) =>
   db.read(stored(institutionId).select(['id', 'name']))
+
+export const looksIn = (institutionId: string) =>
+  q.selectFrom('account').select(['palette', 'emblem']).where('institutionId', '=', institutionId)
 
 const routed = (parser: Parser, label: string) => `${parser.id} ${label}`
 
@@ -404,14 +408,20 @@ export async function applyImport(db: Db, plan: Plan, now = Date.now()) {
   if (current.map((row) => row.id).join() !== plan.ids.join())
     throw new Error('The imports of this institution changed. Start the import again.')
   const assets = [...new Set([...plan.entries, ...plan.observations].map(({ assetId }) => assetId))]
-  const created = plan.accounts.map((account) => ({
-    id: account.accountId,
-    name: account.name,
-    institutionId: id,
-    kind: 'manual' as const,
-    address: null,
-    updatedAt: now,
-  }))
+  const taken = await db.read(looksIn(id))
+  const created = plan.accounts.map((account) => {
+    const chosen = look(taken, Math.random)
+    taken.push(chosen)
+    return {
+      id: account.accountId,
+      name: account.name,
+      institutionId: id,
+      kind: 'manual' as const,
+      address: null,
+      ...chosen,
+      updatedAt: now,
+    }
+  })
   await db.write(
     ...(fresh ? [q.insertInto('institution').values({ id, name, updatedAt: now })] : []),
     ...(created.length ? [q.insertInto('account').values(created)] : []),

@@ -49,7 +49,7 @@ function List({ find, initial, placeholder, onRun }: ListProps) {
           autoCorrect="off"
           spellCheck={false}
           onFocus={(event) => event.currentTarget.select()}
-          className="h-full min-w-0 flex-1 text-nav outline-none placeholder:text-dim"
+          className="h-full min-w-0 flex-1 text-nav outline-none"
         />
       </div>
       <Autocomplete.List className="max-h-100 overflow-y-auto p-2 empty:hidden">

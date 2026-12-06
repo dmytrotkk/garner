@@ -1,10 +1,12 @@
-import { createFileRoute, Link, notFound } from '@tanstack/react-router'
-import { date } from '../core/format.ts'
+import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router'
+import { date, plural } from '../core/format.ts'
 import { latest, monthAt, period } from '../data/cashflow.ts'
+import { standing } from '../data/crawl.ts'
 import { ledger } from '../data/ledger.ts'
 import type { Position } from '../data/portfolio.ts'
 import { valuation } from '../data/spending.ts'
 import { Actions } from '../ui/actions.tsx'
+import { Button } from '../ui/button.tsx'
 import { Card } from '../ui/card.tsx'
 import { Copy } from '../ui/copy.tsx'
 import type { Column } from '../ui/grid.tsx'
@@ -16,8 +18,9 @@ import { asset } from '../ui/token.tsx'
 import { Cashflow } from './-cashflow.tsx'
 import { accountCommands, holdingCommands } from './-commands.tsx'
 import { root } from './-data.ts'
+import { Included, readable } from './-discovery.tsx'
 import { chain, placed } from './-holdings.tsx'
-import { glyphOf } from './-institutions.tsx'
+import { faceOf } from './-institutions.tsx'
 import { code, Money, sum } from './-money.tsx'
 import { listed, Movements, recent, Spending } from './-movements.tsx'
 import { useNotices } from './-notices.tsx'
@@ -29,14 +32,15 @@ export const Route = createFileRoute('/accounts/$accountId')({
       .flatMap((institution) => institution.accounts.map((account) => ({ institution, account })))
       .find(({ account }) => account.id === params.accountId)
     if (!owner) throw notFound()
-    const [list, lines] = await Promise.all([
+    const [list, lines, { included, read }] = await Promise.all([
       listed(db, { accountId: params.accountId }),
       ledger(db, owner.institution.id),
+      standing(db, params.accountId),
     ])
     const covered = lines.flatMap(({ accountId, assetId, coverage }) =>
       accountId === params.accountId && coverage.state === 'ledger' ? { assetId, ...coverage } : [],
     )
-    return { ...owner, ...list, covered, context: await valuation(db, list.rows) }
+    return { ...owner, ...list, covered, included, read, context: await valuation(db, list.rows) }
   },
   component: AccountPage,
 })
@@ -44,7 +48,9 @@ export const Route = createFileRoute('/accounts/$accountId')({
 const chained: readonly Column<Position>[] = [asset, chain, ...placed]
 const manual: readonly Column<Position>[] = [asset, ...placed]
 function AccountPage() {
-  const { institution, account, covered, context, ...listing } = Route.useLoaderData()
+  const { institution, account, covered, included, read, context, ...listing } =
+    Route.useLoaderData()
+  const navigate = useNavigate()
   const commands = accountCommands(account)
   const primary =
     account.kind === 'evm'
@@ -52,7 +58,7 @@ function AccountPage() {
       : commands.find(({ id }) => id.startsWith(listing.rows.length ? 'import ' : 'add-holding '))
   const items = commands.filter((command) => command !== primary)
   const notices = useNotices()
-  const { byCategory } = root.useLoaderData()
+  const { byCategory, explorer } = root.useLoaderData()
   const slices = recent(byCategory, listing.totals, listing.rows)
   const meta = (
     <div className="flex flex-wrap items-center gap-x-4 text-dim">
@@ -84,9 +90,12 @@ function AccountPage() {
         <div className="flex gap-4">
           <div className="w-90 shrink-0" {...menuOn(commands)}>
             <MeshCard
-              slices={slices.length ? slices : [{ hue: 'gray', value: 1 }]}
+              {...(slices.length ? { slices } : { palette: account.palette })}
               name={account.name}
-              face={{ glyph: glyphOf(institution), balance: <Money value={account.value} /> }}
+              face={{
+                glyph: faceOf(institution.name, account.emblem),
+                balance: <Money value={account.value} />,
+              }}
             />
           </div>
           <div className="grid min-w-0 flex-1">
@@ -95,7 +104,7 @@ function AccountPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <Stat label="Total" value={<Money value={account.value} />} />
+          <Stat label="Total" value={<Money key={account.id} value={account.value} live />} />
           {meta}
         </div>
       )}
@@ -131,6 +140,32 @@ function AccountPage() {
           })}
         />
       </Section>
+      {account.kind === 'evm' && readable(account.address) && (
+        <Section
+          title="Discovery"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => navigate({ to: '/discovery' })}>
+              Open Discovery
+            </Button>
+          }
+        >
+          <Card>
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-dim">
+                {explorer === null
+                  ? 'Discovery is off. Open it to switch on reading on-chain history.'
+                  : !included
+                    ? 'Not included. Its on-chain history is not read.'
+                    : `${plural(read, 'transaction')} read.`}
+              </p>
+              <span className="flex items-center gap-3">
+                <span className="text-dim">Included</span>
+                <Included {...account} checked={included} />
+              </span>
+            </div>
+          </Card>
+        </Section>
+      )}
       {listing.rows.length > 0 && (
         <Section title="Movements">
           <Movements {...listing} />

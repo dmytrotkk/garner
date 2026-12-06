@@ -1,6 +1,6 @@
 export type Value = string | number | null
 export type Statement = { sql: string; params: readonly Value[] }
-export type Provider = 'coingecko' | 'frankfurter' | 'llama' | 'publicnode'
+export type Provider = 'coingecko' | 'frankfurter' | 'llama' | 'publicnode' | 'routescan'
 
 export type Sql = {
   query: <Row>(statement: Statement) => Promise<Row[]>

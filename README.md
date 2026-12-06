@@ -26,6 +26,8 @@ Everything lives in `~/Library/Application Support/money.garner`. To value what 
 - DefiLlama, for prices and token logos
 - Frankfurter, for the ECB's exchange rates
 
+Discovery, which reads the on-chain history of the accounts you include, is off until you switch it on. It then sends those addresses to Routescan.
+
 Nothing else leaves your Mac.
 
 ## Your AI app
@@ -48,9 +50,9 @@ cargo install tauri-cli --version 2.12.4 --locked
 bun run desktop
 ```
 
-`bun run desktop:build` writes `Garner.app` to `src-tauri/target/release/bundle/macos/`. It also needs `cargo install cargo-about --version 0.9.2 --features cli --locked` for the credits. `bun check` runs the types and the linter, `bun test` the tests.
+`bun run desktop:build` writes `Garner.app` to `src-tauri/target/release/bundle/macos/`. It also needs `cargo install cargo-about --version 0.9.3 --features cli --locked` for the credits. `bun check` runs the types and the linter, `bun test` the tests.
 
-Decisions and design live in `docs/`: `foundation.md` for the product, stack and steps, then `design.md`, `ledger.md`, `ai.md` and `search.md`.
+Decisions and design live in `docs/`: `foundation.md` for the product, stack and steps, then `design.md`, `ledger.md`, `ai.md`, `search.md` and `discovery.md`.
 
 ## License
 

@@ -7,6 +7,7 @@ const names: Record<Provider, string> = {
   frankfurter: 'Frankfurter',
   llama: 'DefiLlama',
   publicnode: 'PublicNode',
+  routescan: 'Routescan',
 }
 
 const minute = 60_000

@@ -1,13 +1,17 @@
 import { MeshGradient } from '@paper-design/shaders-react'
 import type { PointerEvent, ReactNode } from 'react'
+import type { Palette } from '../data/looks.ts'
 import { Glyph } from './glyph.tsx'
 import { type Hue, hues } from './hues.ts'
+import { swatches } from './looks.ts'
 
 type Spot = { hue: Hue; value: number }
 
 type Face = { glyph: Glyph; balance: ReactNode }
 
-type Props = { slices: readonly Spot[]; name: string; face?: Face }
+type Paint = { slices: readonly Spot[] } | { palette: Palette }
+
+type Props = Paint & { name: string; face?: Face }
 
 const spots = 10
 
@@ -54,7 +58,7 @@ function settle({ currentTarget }: PointerEvent<HTMLElement>) {
   currentTarget.style.removeProperty('--y')
 }
 
-export function MeshCard({ slices, name, face }: Props) {
+export function MeshCard({ name, face, ...paint }: Props) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   return (
     <div
@@ -63,7 +67,7 @@ export function MeshCard({ slices, name, face }: Props) {
       className="group relative isolate flex aspect-8/5 flex-col justify-between overflow-hidden rounded-surface border border-line bg-surface p-5 motion-safe:tilt"
     >
       <MeshGradient
-        colors={colors(slices)}
+        colors={'palette' in paint ? [...swatches[paint.palette]] : colors(paint.slices)}
         distortion={0.8}
         swirl={0.1}
         speed={still ? 0 : drift}

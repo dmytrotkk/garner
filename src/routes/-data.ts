@@ -1,4 +1,6 @@
 import { getRouteApi, useRouter } from '@tanstack/react-router'
+import { cancel } from '../data/discovery.ts'
+import { routescan } from '../data/explorers/routescan.ts'
 import { refresh } from '../data/refresh.ts'
 import { type Currency, setCurrency, setSetting } from '../data/settings.ts'
 
@@ -18,6 +20,11 @@ export function useSettings() {
   return {
     privacy: async (value: boolean) => {
       await db.write(setSetting('privacy', value))
+      await router.invalidate()
+    },
+    explorer: async (on: boolean) => {
+      if (!on) cancel()
+      await db.write(setSetting('explorer', on ? routescan.id : null))
       await router.invalidate()
     },
     currency: async (value: Currency) => {

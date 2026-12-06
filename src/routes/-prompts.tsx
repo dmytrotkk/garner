@@ -40,7 +40,8 @@ import {
   removeMerchant,
 } from '../data/merchants.ts'
 import type { Position } from '../data/portfolio.ts'
-import { type Category, type Institution, isCanonical } from '../data/schema.ts'
+import { strip } from '../data/roles.ts'
+import { type Address, type Category, type Institution, isCanonical } from '../data/schema.ts'
 import { listed } from '../data/tokens.ts'
 import { decide, type LegKey, legKey, saveRoute, undecide } from '../data/transfers.ts'
 import { AmountInput } from '../ui/amount.tsx'
@@ -175,6 +176,7 @@ export function Prompts() {
         <AddAccount
           {...dialog}
           institution={prompt.institution}
+          initial={prompt.address}
           onSaved={saved}
           onManual={toAccount}
         />
@@ -513,7 +515,7 @@ function Categorize({ movement, title, party, chosen, onSaved, open, onClose }: 
               placeholder="Search categories"
               autoCorrect="off"
               spellCheck={false}
-              className="h-10 w-full rounded-glass border border-line bg-surface pr-3 pl-9 text-nav outline-none transition placeholder:text-dim focus:border-dim"
+              className="h-10 w-full rounded-glass border border-line bg-surface pr-3 pl-9 text-nav outline-none transition focus:border-dim"
             />
           </div>
         }
@@ -794,11 +796,12 @@ function AmountField({ error, symbol, initial }: AmountProps) {
 
 type AddAccountProps = Dialog & {
   institution: Institution
+  initial: Address | undefined
   onSaved: () => Promise<void>
   onManual: (accountId: string) => Promise<unknown>
 }
 
-function AddAccount({ institution, onSaved, onManual, ...dialog }: AddAccountProps) {
+function AddAccount({ institution, initial, onSaved, onManual, ...dialog }: AddAccountProps) {
   const { db } = root.useRouteContext()
   const [manual, setManual] = useState(false)
 
@@ -812,11 +815,12 @@ function AddAccount({ institution, onSaved, onManual, ...dialog }: AddAccountPro
         const name = String(form.get('name'))
         const typed = !address.trim()
         setManual(typed)
-        const { id } = typed
+        const created = typed
           ? await createManualAccount(db, institution.id, name)
           : await createEvmAccount(db, institution.id, address, name)
+        if (initial && created.kind === 'evm') await db.write(strip(created.address))
         await onSaved()
-        if (typed) await onManual(id)
+        if (typed) await onManual(created.id)
       }}
     >
       {(error) => (
@@ -824,6 +828,7 @@ function AddAccount({ institution, onSaved, onManual, ...dialog }: AddAccountPro
           <Field label="Address" error={manual ? undefined : error}>
             <Input
               name="address"
+              defaultValue={initial}
               placeholder="0x…, or empty for a manual account"
               autoComplete="off"
               spellCheck={false}

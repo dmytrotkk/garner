@@ -1,5 +1,6 @@
 import {
   Add01Icon,
+  DiscoverCircleIcon,
   EthereumIcon,
   FileImportIcon,
   Home03Icon,
@@ -32,10 +33,11 @@ export const pages = [
   ['/fiat', 'Fiat', Money02Icon, []],
   ['/categories', 'Categories', Tag01Icon, ['merchants', 'rules']],
   ['/movements', 'Movements', TransactionHistoryIcon, ['transactions']],
+  ['/discovery', 'Discovery', DiscoverCircleIcon, ['on chain', 'wallets', 'history']],
   ['/settings', 'Settings', Settings01Icon, ['currency', 'privacy', 'connect']],
 ] as const
 
-const scoped =
+export const scoped =
   ({ id, name }: { id: string; name: string }, group: string) =>
   (key: string, label: string, symbol: SymbolName, run: Prompt | Command['run']): Action => ({
     id: `${key} ${id}`,

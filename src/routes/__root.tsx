@@ -17,6 +17,7 @@ import { Palette } from '../ui/palette.tsx'
 import { Sidebar, SidebarAction, SidebarLink, SidebarSection } from '../ui/sidebar.tsx'
 import { institutionCommands, pages, useCommands } from './-commands.tsx'
 import { glyphOf } from './-institutions.tsx'
+import { KitNav } from './-kit.tsx'
 import { ask, close, load, useLayer } from './-layer.ts'
 import { MenuBar } from './-menubar.tsx'
 import { Money } from './-money.tsx'
@@ -86,7 +87,7 @@ function Shell() {
   const { desktop } = Route.useRouteContext()
   const shown = useSidebar()
 
-  const { institutionId, accountId, merchantId, assetId } = useParams({ strict: false })
+  const { institutionId, accountId, merchantId, assetId, entry } = useParams({ strict: false })
   const owner = institutions.find(({ accounts }) => accounts.some(({ id }) => id === accountId))
   const manual = owner?.accounts.find(({ id, kind }) => id === accountId && kind === 'manual')
   const held = assetId && (assetId.startsWith('fiat:') ? 'fiat' : 'crypto')
@@ -122,46 +123,57 @@ function Shell() {
         collapsed={!shown}
         footer={<SidebarLink link={{ to: '/settings' }} icon={Settings01Icon} label="Settings" />}
       >
-        {pages.slice(0, 4).map(([to, label, icon]) => (
-          <SidebarLink
-            key={to}
-            link={{ to }}
-            current={current[to] ?? false}
-            icon={icon}
-            label={label}
-          />
-        ))}
-        <SidebarSection
-          label="Institutions"
-          action={
-            <Button variant="ghost" size="sm" aria-label="Add institution" onClick={addInstitution}>
-              <Icon icon={Add01Icon} />
-            </Button>
-          }
-        >
-          {institutions.map((institution) => (
-            <SidebarLink
-              key={institution.id}
-              link={{
-                to: '/institutions/$institutionId',
-                params: { institutionId: institution.id },
-              }}
-              current={institution.id === owner?.id}
-              icon={glyphOf(institution)}
-              label={institution.name}
-              menu={institutionCommands(institution)}
-              trailing={<Money value={institution.value} format="compact" />}
-            />
-          ))}
-          {!institutions.length && (
-            <SidebarAction
-              muted
-              icon={DashedLineCircleIcon}
-              label="New institution…"
-              onSelect={addInstitution}
-            />
-          )}
-        </SidebarSection>
+        {entry !== undefined ? (
+          <KitNav />
+        ) : (
+          <>
+            {pages.slice(0, 4).map(([to, label, icon]) => (
+              <SidebarLink
+                key={to}
+                link={{ to }}
+                current={current[to] ?? false}
+                icon={icon}
+                label={label}
+              />
+            ))}
+            <SidebarSection
+              label="Institutions"
+              action={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Add institution"
+                  onClick={addInstitution}
+                >
+                  <Icon icon={Add01Icon} />
+                </Button>
+              }
+            >
+              {institutions.map((institution) => (
+                <SidebarLink
+                  key={institution.id}
+                  link={{
+                    to: '/institutions/$institutionId',
+                    params: { institutionId: institution.id },
+                  }}
+                  current={institution.id === owner?.id}
+                  icon={glyphOf(institution)}
+                  label={institution.name}
+                  menu={institutionCommands(institution)}
+                  trailing={<Money value={institution.value} format="compact" live />}
+                />
+              ))}
+              {!institutions.length && (
+                <SidebarAction
+                  muted
+                  icon={DashedLineCircleIcon}
+                  label="New institution…"
+                  onSelect={addInstitution}
+                />
+              )}
+            </SidebarSection>
+          </>
+        )}
       </Sidebar>
       <div className="relative flex min-w-0 flex-1 flex-col bg-canvas">
         <Bar desktop={desktop} />

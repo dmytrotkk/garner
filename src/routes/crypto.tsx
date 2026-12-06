@@ -26,7 +26,7 @@ function Crypto() {
         </Button>
       }
     >
-      <Stat label="Total" value={<Money value={crypto} />} />
+      <Stat label="Total" value={<Money value={crypto} live />} />
       <Section title="Institutions">
         <Institutions institutions={institutions} />
       </Section>

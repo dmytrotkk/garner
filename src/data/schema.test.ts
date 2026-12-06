@@ -1,17 +1,28 @@
 import { expect, test } from 'bun:test'
 import { coin, fresh, institution, migrated } from '../../host/fresh.ts'
 import { builder, createDb } from './db.ts'
+import { emblems, palettes } from './looks.ts'
 import { type Account, type Asset, dayOf, migrations, q, type Schema } from './schema.ts'
 
-const evm: Account = {
+type Row = Omit<Schema['account'], 'palette' | 'emblem'>
+
+const evmRow = {
   id: 'a1',
   institutionId: 'w1',
   name: 'ledger',
   kind: 'evm',
   address: '0xd8da6bf26964af9d7eed9e03e53415d37aa96045',
   updatedAt: 1,
-}
-const manual: Account = { ...evm, id: 'a2', name: 'cold', kind: 'manual', address: null }
+} as const satisfies Row
+const manualRow = {
+  ...evmRow,
+  id: 'a2',
+  name: 'cold',
+  kind: 'manual',
+  address: null,
+} as const satisfies Row
+const evm: Account = { ...evmRow, palette: 'aurora', emblem: 'rocket' }
+const manual: Account = { ...manualRow, palette: 'aurora', emblem: 'rocket' }
 
 const usdc = coin('coingecko:usd-coin', 'USDC', 'USD Coin')
 const usdcBase = {
@@ -162,11 +173,11 @@ test('migration 2 moves existing accounts into a Main institution and keeps thei
   const db = createDb(fresh())
   await db.migrate(migrations.slice(0, 2))
   const legacy = builder<{
-    account: Omit<Account, 'institutionId'>
+    account: Omit<Row, 'institutionId'>
     asset: Omit<Asset, 'canonical'> & { parent: string | null; logo: null; hidden: 0 }
     balance: Omit<Schema['balance'], 'time'>
   }>()
-  const { institutionId: _, ...old } = evm
+  const { institutionId: _, ...old } = evmRow
   const { canonical, ...bare } = usdc
   await db.write(
     legacy.insertInto('account').values(old),
@@ -191,12 +202,12 @@ test('migration 2 moves existing accounts into a Main institution and keeps thei
 
 const before = builder<{
   wallet: Schema['institution']
-  account: Omit<Schema['account'], 'institutionId'> & { walletId: string; syncedAt: number | null }
+  account: Omit<Row, 'institutionId'> & { walletId: string; syncedAt: number | null }
   asset: Omit<Asset, 'canonical'> & { parent: string | null }
   balance: Omit<Schema['balance'], 'time'>
 }>()
 
-const prior = ({ institutionId, ...account }: Account, syncedAt: number | null) => ({
+const prior = ({ institutionId, ...account }: Row, syncedAt: number | null) => ({
   ...account,
   walletId: institutionId,
   syncedAt,
@@ -208,7 +219,7 @@ async function old() {
   const { canonical, ...bare } = usdc
   await db.write(
     before.insertInto('wallet').values(institution('w1', 'main')),
-    before.insertInto('account').values([prior(evm, 5), prior(manual, null)]),
+    before.insertInto('account').values([prior(evmRow, 5), prior(manualRow, null)]),
     before.insertInto('asset').values([
       { ...bare, parent: null },
       { ...bare, id: usdcBase.id, parent: canonical, decimals: 6 },
@@ -255,7 +266,14 @@ test('migration 7 rebuilds asset and balance, moves fiat to 18 decimals, drops s
   expect(await db.read(q.selectFrom('institution').selectAll())).toEqual([
     { id: 'w1', name: 'main', updatedAt: 1 },
   ])
-  expect(await db.read(q.selectFrom('account').selectAll().orderBy('id'))).toEqual([evm, manual])
+  expect(
+    await db.read(
+      q
+        .selectFrom('account')
+        .select(['id', 'institutionId', 'name', 'kind', 'address', 'updatedAt'])
+        .orderBy('id'),
+    ),
+  ).toEqual([evmRow, manualRow])
   expect(await db.read(q.selectFrom('setting').select('key'))).toEqual([{ key: 'currency' }])
   expect(await db.read(q.selectFrom('price').select('usd'))).toEqual([{ usd: 1 }])
 })
@@ -305,4 +323,29 @@ test('migration 8 drops the weekday rates an older sync may have stored a day la
     { assetId: euro.canonical, day: '2026-09-26' },
     { assetId: euro.canonical, day: '2026-09-29' },
   ])
+})
+
+test('migration 17 gives every account a palette and an emblem, each its own within its institution', async () => {
+  const db = createDb(fresh())
+  await db.migrate(migrations.slice(0, 17))
+  const early = builder<{ institution: Schema['institution']; account: Row }>()
+  await db.write(
+    early.insertInto('institution').values([institution('w1'), institution('w2')]),
+    early
+      .insertInto('account')
+      .values([
+        ...['a1', 'a2', 'a3'].map((id) => ({ ...manualRow, id, name: id })),
+        { ...manualRow, id: 'b1', institutionId: 'w2', name: 'b1' },
+      ]),
+  )
+  await db.migrate(migrations)
+  const rows = await db.read(q.selectFrom('account').select(['institutionId', 'palette', 'emblem']))
+  expect(rows).toHaveLength(4)
+  for (const { palette, emblem } of rows) {
+    expect(palettes).toContain(palette)
+    expect(emblems).toContain(emblem)
+  }
+  const own = rows.filter(({ institutionId }) => institutionId === 'w1')
+  expect(new Set(own.map(({ palette }) => palette)).size).toBe(3)
+  expect(new Set(own.map(({ emblem }) => emblem)).size).toBe(3)
 })

@@ -9,6 +9,11 @@ const providers: Record<Provider, (path: string) => string> = {
     if (!chain) throw new TypeError(`invalid chain: ${path}`)
     return `https://${chain}-rpc.publicnode.com`
   },
+  routescan: (path) => {
+    const query = /^\/1\?([\w=&]+)$/.exec(path)?.[1]
+    if (!query) throw new TypeError('invalid routescan query')
+    return `https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?${query}`
+  },
 }
 
 export const fetchProvider: Transport = async (provider, path, body) => {

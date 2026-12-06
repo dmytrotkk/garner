@@ -11,6 +11,7 @@ const Settings = z.object({
   currency: z.enum(currencies).catch('USD'),
   privacy: z.boolean().catch(false),
   syncedAt: z.number().nullable().catch(null),
+  explorer: z.literal('routescan').nullable().catch(null),
   coinListFailure: z
     .object({ count: z.number().int().positive(), at: z.number() })
     .nullable()

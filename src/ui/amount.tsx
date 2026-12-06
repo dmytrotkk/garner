@@ -54,7 +54,7 @@ export function AmountInput({ name, initial = '', suffix, placeholder }: Props) 
           after.current = clean(value.slice(selectionStart ?? value.length)).length
           setRaw(clean(value))
         }}
-        className="h-12 w-full rounded-control border border-line bg-field px-3 text-title transition placeholder:text-dim data-invalid:border-negative"
+        className="h-12 w-full rounded-control border border-line bg-field px-3 text-title transition data-invalid:border-negative"
       />
       {suffix && <span className="absolute right-3 text-dim text-nav">{suffix}</span>}
       <input type="hidden" name={name} value={raw} />

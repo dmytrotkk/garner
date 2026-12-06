@@ -36,7 +36,7 @@ The first five sources:
 Three kinds of fact, for every account kind. Nothing derived is ever stored.
 
 - A kept file, table `import`: the export as garner read it, plus how it was read (the ticker map and the label to account route, both frozen at apply). The source of every imported entry and every file observation.
-- A movement, table `entry`: a signed change of one asset in one account at one time, grouped into events by `ref`. Written by imports, by hand (a recorded purchase), and later by the on-chain indexer. Imported entries are rebuilt from the kept files on every apply and remove.
+- A movement, table `entry`: a signed change of one asset in one account at one time, grouped into events by `ref`. Written by imports, by hand (a recorded purchase), and later by the on-chain projection of the Discovery store. Imported entries are rebuilt from the kept files on every apply and remove.
 - An observation, table `balance`: the absolute quantity of one asset in one account at one time. Written by sync for addresses, by a typed holding for manual accounts, and by apply from a printed balance cell. Never derived: a file observation exists only where one printed cell is the whole (account, asset) quantity.
 
 User state on top, none of it derivable:
@@ -47,7 +47,7 @@ User state on top, none of it derivable:
 - A rule, table `rule` (migration 10): the category of every movement of one party, the user's or the AI's. It does not depend on leg keys, so it survives anything a re-export does.
 - A choice, table `choice` (migration 10): the user's category for one movement, keyed (accountId, ref) without a foreign key to the entry.
 - A note, table `note` (migration 10): the user's words on one movement, keyed like a choice.
-- A budget, table `budget` (migration 16): a target per category from a month on.
+- A budget, table `budget` (migration 18): a target per category from a month on.
 
 Decisions, routes, rules, choices, notes, identities and budgets are replaced whole by their key and carry no `updatedAt`. A `holding` kind, `derive`, an `expect` guard, an override table and a link table stay out of stored state.
 
@@ -348,7 +348,7 @@ Plus one insert of the seeded categories, their ids literal UUIDv7 strings.
 - Removing a category cascades its choices and rules: a movement chosen for it falls back to the rule of its party, if one is left, and any other is open again.
 
 Migration 11 seeds the four categories of step 23e with `on conflict do nothing`, so a category the user already named that way stays theirs, and rewrites three seeded hints only where they still hold the seeded text. Migration 12 seeds Car the same way and trims fuel, parking and tolls out of the Transport hint where it is unedited. Migration 13 adds `merchant` and `identity` (step 23h), migration 14 rebuilds `decision` as the external or paired union (step 22a) and migration 15 adds `route` (step 24).
-Migration 16, with budgets in step 25:
+Migration 18, with budgets in step 25:
 
 ```sql
 create table budget (
@@ -622,11 +622,9 @@ Coinbase transaction history, step 26:
 
 ## On-chain movements, later
 
-After imports, transfers and lots work on exchange data.
+After imports, transfers and lots work on exchange data. The fetching half exists since step 29b: Discovery (`discovery.md`) keeps whole transactions in a store of its own (`tx` and `touch`, with a `crawl` row per account and chain as the block cursor, migration 16) through the `Explorer` port, keyless through Routescan, and `decode` names their sends by the ledger's leg names (Keys). So the on-chain step is a projection of that store into `entry`, with no second fetcher, and chain entries become rebuildable like imports.
 
 - Plain RPC cannot list an address's transactions, and PublicNode refuses archive ranges, so keyless `eth_getLogs` history does not exist. Etherscan's free tier dropped Base, OP, BNB and Avalanche in 2025.
-- Source: one `explorer` adapter over the Etherscan-compatible account API (`txlist`, `txlistinternal`, `tokentx`, paged by block), keyless through public Blockscout and Routescan instances where they cover a chain, an opt-in key only for the rest. Coverage per chain is checked when building. A block cursor per account and chain makes scans incremental.
-- Remote history is not rebuildable like a kept file, so everything a later step needs is stored at fetch time: `peer`, the fee leg, and the block in the cursor.
 - EVM entries pair by `ref`: the same transaction in two own addresses.
 - Once an address has entries, sync stores an observation whenever the chain balance differs from the fold's closing, not from the last observation, so a balance that disagrees with the ledger shows as a hole.
 - Tokens outside the top 1000 that moved through an address get an unpriced asset row, hidden as dust. Rebasing tokens change balance without a movement, which the fold reports as a hole.

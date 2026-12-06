@@ -31,7 +31,7 @@ function Merchant() {
       }
       action={<Actions label="Merchant actions" items={merchantCommands(merchant)} />}
     >
-      <Summary label="Spent" total={spent} rows={rows} currency={currency} />
+      <Summary key={merchant.id} label="Spent" total={spent} rows={rows} currency={currency} />
       {spent > 0 && <Spending totals={totals} currency={currency} />}
       <Section
         title="Movements"
