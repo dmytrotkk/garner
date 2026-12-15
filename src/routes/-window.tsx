@@ -5,6 +5,7 @@ import { store } from '../core/store.ts'
 import { Glass, GlassSearch } from '../ui/glass.tsx'
 import { Icon } from '../ui/icon.tsx'
 import { Logo } from '../ui/logo.tsx'
+import { Headline } from '../ui/page.tsx'
 import { search } from './-layer.ts'
 
 type Trail = { at: number; end: number }
@@ -86,12 +87,16 @@ export function Toolbar({ desktop }: { desktop: boolean }) {
 
 export function Bar({ desktop }: { desktop: boolean }) {
   const shown = useSidebar()
+  const start = shown ? 'pl-2.75' : desktop ? 'pl-33.25' : 'pl-26.5'
   return (
     <header
       data-tauri-drag-region
-      className={`absolute inset-x-0 top-0 z-10 flex h-13 select-none items-center justify-between pr-2.75 bg-canvas/75 backdrop-blur-bar transition-all duration-250 motion-reduce:transition-none ${desktop && !shown ? 'pl-33.25' : 'pl-2.75'}`}
+      className={`absolute inset-x-0 top-0 z-10 flex h-13 select-none items-center justify-between gap-4 pr-2.75 bg-canvas/75 backdrop-blur-bar transition-all duration-250 motion-reduce:transition-none ${start}`}
     >
-      <span className="flex">{desktop && <Arrows />}</span>
+      <span data-tauri-drag-region className="flex min-w-0 items-center gap-3">
+        {desktop && <Arrows />}
+        <Headline />
+      </span>
       <GlassSearch onClick={search} />
     </header>
   )

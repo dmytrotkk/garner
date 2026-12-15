@@ -76,6 +76,7 @@ export function table({
             ref: key({ label: account, stamp, unit: fiat, amount: moved }),
             legs: moved ? [{ leg: 'amount', kind: 'transfer', amount: moved }] : [],
             balance: after,
+            paidAt: null,
             peer: null,
             memo,
           }

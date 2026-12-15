@@ -23,7 +23,7 @@ Ethereum mainnet first. Tables and types carry the chain id and an explorer decl
 6. Pseudonyms in the anonymized export are a keyed HMAC, `a_` or `t_` plus 12 hex, beside the MCP mask, which stays as it is.
 7. Export precision is the user's: exact amounts and dates, amounts rounded (whole numbers up to ten thousands) or in bands, dates rounded to the day, week, month or quarter, with a recommended default. Whether AI apps may read the export is a separate switch in Settings, off until set.
 8. Host changes: the provider member in both hosts, a `save` method for export files (29d), and `GARNER_DB` for the dev host's database path.
-9. A page at `/discovery` with no sidebar row, like `/movements`: the palette, the Settings group and an EVM account's page open it. The flow is `SankeyChart` over a pure reduction, hued by party (`design.md`).
+9. A page at `/discovery`, a sidebar row after Categories since 2026-12-07 (Dmytro); the palette, the Settings group and an EVM account's page open it too. The flow is `SankeyChart` over a pure reduction, hued by party (`design.md`).
 10. No confidence field: each reading has one basis and names it. A refused request stops the job and Discover resumes it, with no timer and no change to the gate's policy.
 
 ## The source
@@ -32,7 +32,7 @@ Ethereum mainnet first. Tables and types carry the chain id and an explorer decl
 
 `src/data/explorers/routescan.ts` is the one adapter. Provider path `/1?<query>`, checked in both hosts against a fixed chain id and a query of word characters, `=` and `&`.
 
-- `list` asks for the block of 768 seconds ago (`getblocknobytime`, about 64 blocks under the head), stops there, and reads `txlist`, `txlistinternal` and `tokentx` for the address, ascending, 1000 rows a request. A full page is cut before its last block so every list stops at the same block, and a block bigger than a page is read to its end. Failed rows and zero or self transfers leave no hit; a creation's peer is the contract it created, and the zero address is nobody.
+- `list` asks for the block of 768 seconds ago (`getblocknobytime`, about 64 blocks under the head), stops there, and reads `txlist`, `txlistinternal` and `tokentx` for the address, ascending, 1000 rows a request. A full page is cut before its last block so every list stops at the same block, and a block bigger than a page is read to its end. Failed rows and zero or self transfers leave no hit; a creation's peer is the contract it created, and the zero address is nobody. A `Batch` also carries that settled block as `head`, so the job can tell how far a listing has come.
 - `load` is three requests: `eth_getTransactionByHash`, `eth_getTransactionReceipt` and `txlistinternal` by hash. An answer that cannot be read gives null, which the job counts and passes over.
 - `held` uses `balancehistory` and `tokenbalancehistory` at a block.
 - A body that says no (`status` 0 with a text result, or a JSON-RPC error) is thrown as "Routescan refused the request.", anything unreadable as "Routescan answered in a form Garner cannot read.".
@@ -82,21 +82,29 @@ Two machines, each a union with a pure `next`, ignored events returning the same
 
 | From | Event | To |
 |---|---|---|
-| `idle`, `failed` | `start` | `running`, nothing skipped |
-| `running` | `step` | `running` with new counts |
-| `running` | `skip` | `running` with one more skipped |
+| `idle`, `stopped`, `failed` | `start` | `running` with a fresh `Run` |
+| `running` | `list`, `find`, `load`, `loaded`, `skip`, `price` | `running` with the `Run` advanced |
 | `running` | `cancel` | `stopping`: the transaction in flight finishes and is kept |
-| `stopping` | `finish`, `fail` | `idle` |
-| `running` | `finish` | `idle`, or `failed` with the count when anything was skipped |
-| `running` | `fail` | `failed` with the sentence |
+| `stopping` | `find`, `loaded`, `skip` | `stopping` with the `Run` advanced |
+| `stopping` | `finish`, `fail` | `stopped` with the last `Run` |
+| `running` | `finish` | `idle` with the last `Run`, or `failed` with the count when anything was skipped |
+| `running` | `fail` | `failed` with the sentence and the last `Run` |
+
+A `Run` is what the page draws (2026-12-07): its `phase` (listing, loading or pricing), the account being listed, the List share, the transactions found, done and to do, the price steps done and to do, the last six rows (`feed`), the transactions loaded in it (`loaded`, by chain and hash) and the hashes skipped. Every rest state keeps the last `Run`, and `stopped` is its own state so the page can say where a stopped run stood.
+
+- `list` carries the account and the List share: within a crawl the blocks covered since the run started on it over those up to `head`, across crawls the finished ones plus that part over the finished plus the ones left. It never moves back, so a Resume that lists again keeps the bar where it was.
+- A run that fails, by a refusal or by a transaction it could not read, fills its prices without `price` events, so it rests in the phase where it broke.
+- `find` carries how many sought transactions a batch named, its last six as rows, and which of those are already in `tx` (another account's, or an earlier run's).
+- `load` carries the row of the transaction about to load and the run's total, the loads done plus the transactions left in the chain's piece; `loaded` and `skip` count it.
+- `price` carries the steps of `fill` (Values).
 
 - An included account whose address the registry knows is left out of the plan, and the chain's native coin counts as listed whatever the coin list holds.
 - The job holds no work list. `upcoming(view, skipped)` picks the next piece from what the database says is unfinished: a listing crawl first, then the touches with no `tx`. So Discover and Resume are one action and a restart loses nothing.
 - A transaction is loaded when the account signed it or one of its hits is in a coin the `token` table lists. Unsought tokens are listed and never loaded.
 - Before each load the runner checks that a touch still names the transaction, so an account switched off or removed mid-run is asked for nothing more.
 - Anything thrown fails the run where it stands, with everything kept. A load that resolves to null is skipped, the run ends `failed` with the count, and the next start tries it again.
-- A run that is out of work without having listed sends `again` to every crawl, once. So Resume loads first, every Discover ends caught up, and a transaction that never reads does not stand before newer blocks.
-- `discover(db, fetch, explorer)` starts only from `idle` or `failed`, and spaces requests by the explorer's `pace` through one wrapper around the gated `Fetch`.
+- A run that is out of work sends `again`, once, to every crawl it has not listed. So Resume loads first, every Discover ends caught up, an account listed for the first time does not leave the others behind (2026-12-07), and a transaction that never reads does not stand before newer blocks.
+- `discover(db, fetch, explorer, settle)` starts only from a rest state, awaits `settle` (the page reloads its data there) before the run rests, so the card never shows a rest line over stale counts, and spaces requests by the explorer's `pace` through one wrapper around the gated `Fetch`.
 
 ## What is known
 
@@ -141,7 +149,7 @@ An address that only sent to the user, a pool or router reached inside a call, a
 `src/data/values.ts`. A `Valued` amount carries the number, the symbol and its value in the display currency, or null for each that is not known.
 
 - The price is the coin's stored quote for the event's own UTC day or nothing, divided by the display currency's rate of that day or the last published one up to five days before. Nothing is carried forward further.
-- `fill(db, fetch, needs, currency)` runs at the end of every run, a failed one too, and swallows its own errors. It asks Frankfurter once for the years the rates lack, then DefiLlama for a coin and a whole calendar year a request, and writes the coin's `asset` row with the days that had no price: a stored day is never rewritten. A day asked and not answered is remembered for the session. A chart that fails ends the charts of that run, and Stop refuses every request after it. No address goes to either provider.
+- `fill(db, fetch, needs, currency)` runs at the end of every run, a failed one too, and swallows its own errors. It asks Frankfurter once for the years the rates lack, then DefiLlama for a coin and a whole calendar year a request, and writes the coin's `asset` row with the days that had no price: a stored day is never rewritten. A day asked and not answered is remembered for the session. A chart that fails ends the charts of that run, and Stop refuses every request after it. No address goes to either provider. It reports its steps, the rates as one and each chart as one, to a callback the job turns into Pricing, except after a failed run.
 - Unpriced, and shown as `-`: a coin on a day the chart has none for, today unless a sync stored its price, a token outside the coin list and the registry.
 - `prune` keeps the prices and the coin rows of coins a remaining touch names, of the wrapped token of a chain a touch remains on, and of registry tokens.
 
@@ -154,13 +162,15 @@ An address that only sent to the user, a pool or router reached inside a call, a
 
 ## The flow
 
-`graph(events, range)` in `src/data/graph.ts` restates the reduction of `cashflow.ts` over effects: one unit (the display currency at the event's day), one link per ordered pair, opposite moves netted, the smallest move that lies on a loop rerouted to two leaves (`cashflow.ts` also reroutes moves that only lead into or out of one), each wallet closed with Held before or Still held, and past ten named leaves a side the rest folded into Other. Left is where value came from, the wallets stand in the middle, right is where it went. A wrap draws nothing, unsought amounts are left out and unpriced ones are counted in a caption. The reduction now exists twice; lifting it into one function touches `cashflow.ts`.
+`graph(events, range)` in `src/data/graph.ts` reduces effects the way `cashflow.ts` reduces movements, with several wallets inside: one unit (the display currency at the event's day), one link per ordered pair, opposite moves netted, the smallest move that lies on a loop rerouted to two leaves, each wallet closed with Held before or Still held, and past ten named leaves a side the rest folded into Other. Left is where value came from, the wallets stand in the middle, right is where it went. A wrap draws nothing, unsought amounts are left out and unpriced ones are counted in a caption. Netting and the loop cut live only here since the money flow of all accounts went (2026-12-15); closing and folding exist in both.
 
 ## The page
 
 `src/routes/discovery.tsx` with its sections in `-discovery.tsx`, reading `overview` (`discovery.ts`) and `reading` (`reading.ts`), which builds everything above from the rows in one pass:
 
-- One `Card` with a `dim` line and one button. Off: the sentence naming Routescan, the privacy notice on a line of its own under it (Dmytro, 2026-12-03), and Switch on, which writes the `explorer` setting. On: Discover, Resume when work is left, Stop while running, and the line as counts, progress or the failure in `negative`. What was read stays on the page while the source is off.
+- One `RunCard` (`-run.tsx`, 2026-12-07, prototyped on Kit's Run page, which drives the same card from a simulation): `Months` in the phase's hue, a line over a `dim` note, both morphing as they change, and one button. Off: the sentence naming Routescan, the privacy notice under it (Dmytro, 2026-12-03), and Switch on, which writes the `explorer` setting. On: Listing the account with how many were found, Loading n of m with the time left at three requests a transaction, Pricing, Stopping; at rest how a stopped run stood, the failure in `negative`, or the counts with Up to date when nothing is left to do, Resume goes on from there, or what Discover does. A failure counts what loaded without the transactions it skipped. Discover, Resume when work is left, Stop while running. What was read stays on the page while the source is off.
+- Under the header a bar of three segments, List one sixth, Load four and Price one, each in its phase's hue: the ones before the phase full, the others at their own progress, all green when a run ends and the one where it broke red. Under it a feed of five rows: a new row rolls in at the top every 400ms and the bottom one fades out, with grey placeholder rows before the first, and a new run fades the last one's rows out first. At rest only the header shows; the bar and the feed fold open when Discover or Resume is pressed and stay after the run ends until the page is left (Dmytro, 2026-12-07), and a run that ends with no rows folds its feed away.
+- A feed row is one transaction of one account, named by its moves (Dmytro, 2026-12-07): Received or Sent with the amounts, Swapped with what left for what came in, Signed with no amount when no listed coin moved. Its tile is the kind's, its badge the coin that came in, else the one that left; then the wallet and the day. A row not yet loaded is dim and grey and brightens in place when it loads. Listing feeds the newest sought transactions of each batch, loading each transaction as it starts, and an unsought one never shows.
 - An EVM account's page has a Discovery section (Dmytro, 2026-12-04): how many of its transactions were read (`standing` in `crawl.ts`), its Included switch (`Included`, the one the Accounts table uses) and Open Discovery.
 - Settings has a Discovery group (Dmytro, 2026-12-03): On-chain history, the same switch, on and off, where off also stops a run; a row that opens the page; and the privacy notice as the group's note.
 - Accounts: every EVM account the registry does not know, with an Included switch. Only it and Include write a `crawl` row (`adopt`, which also clears an earlier answer about the address), and switching it off forgets what was read for the account, with no confirmation.
@@ -168,7 +178,7 @@ An address that only sent to the user, a pool or router reached inside a call, a
 - Flow: `SankeyChart` in a `Card` with money flow's period control (`Period`, split out of `Cashflow` in `-cashflow.tsx`), starting on the year of the latest event.
 - Transactions: one row per effect, a tile for its kind, what moved through `Amount`, what it was as a `dim` note, the wallet, the day and the value through `Money`. Fees and unsought tokens fold. A row with an address that can be answered carries the same menu, with Forget answer where there is one.
 - Under the table, each hole and the count of mismatches.
-- The job never invalidates the router per step; the page reloads when a run ends.
+- The job never invalidates the router per step; the page reloads when a run ends, before the job rests.
 
 ## Later steps, designed
 

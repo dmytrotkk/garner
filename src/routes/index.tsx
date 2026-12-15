@@ -1,87 +1,58 @@
 import { createFileRoute, notFound } from '@tanstack/react-router'
-import { useState } from 'react'
-import { monthAt, trailing } from '../data/cashflow.ts'
-import { flows, proposals, routes } from '../data/flows.ts'
-import { history } from '../data/history.ts'
-import { savedRoutes } from '../data/transfers.ts'
+import { useMemo } from 'react'
+import { closes, worths } from '../data/history.ts'
+import { importedAt } from '../data/imports.ts'
 import { Page, Section } from '../ui/page.tsx'
-import { Segmented } from '../ui/segmented.tsx'
-import { Cashflow } from './-cashflow.tsx'
+import { boardOf } from './-board.ts'
 import { root } from './-data.ts'
-import { Proposals, Transfers } from './-flows.tsx'
-import { History } from './-history.tsx'
-import { Institutions } from './-institutions.tsx'
-import { lastMonths } from './-movements.tsx'
+import { Proposals } from './-flows.tsx'
 import { useNotices } from './-notices.tsx'
+import { home, Tiles, tilesOf } from './-tiles.tsx'
+
+const priced = 10
 
 export const Route = createFileRoute('/')({
   loader: async ({ context: { db }, parentMatchPromise }) => {
-    const since = Date.parse(`${lastMonths()[0]?.key}-01`)
-    const [{ loaderData }, past, routed] = await Promise.all([
+    const [{ loaderData }, { points, byAccount }, imported] = await Promise.all([
       parentMatchPromise,
-      history(db),
-      savedRoutes(db),
+      worths(db),
+      importedAt(db),
     ])
     if (!loaderData) throw notFound()
-    const { rows } = loaderData
-    const saved = new Set(routed.map(({ fromId, toId }) => `${fromId} ${toId}`))
+    const { context, holdings } = loaderData
+    const ids = holdings.map(({ id }) => id)
+    const isCash = (id: string) => id.startsWith('fiat:')
     return {
-      past,
-      proposals: proposals(rows),
-      routes: routes(flows(rows).filter(({ time }) => time >= since)).map((route) => ({
-        ...route,
-        saved: saved.has(`${route.from} ${route.to}`),
-      })),
+      points,
+      byAccount,
+      imported,
+      closes: await closes(
+        db,
+        [...ids.filter(isCash), ...ids.filter((id) => !isCash(id)).slice(0, priced)],
+        context.currency,
+      ),
     }
   },
   component: Home,
 })
 
-const charts = [
-  { value: 'total', label: 'Total' },
-  { value: 'flow', label: 'Money flow' },
-] as const
-
 function Home() {
-  const { total, institutions, rows, context } = root.useLoaderData()
-  const { past, proposals: pending, routes } = Route.useLoaderData()
-  const [chart, show] = useState<(typeof charts)[number]['value']>('total')
+  const data = root.useLoaderData()
+  const loaded = Route.useLoaderData()
   const notices = useNotices()
+  const board = useMemo(() => boardOf(data, loaded, Date.now()), [data, loaded])
   return (
     <Page
       title="Home"
-      notices={notices}
-      empty={!institutions.length && 'Nothing tracked yet. Add an institution to start.'}
+      notices={notices.filter(({ key }) => key !== 'transfers')}
+      empty={!data.institutions.length && 'Nothing tracked yet. Add an institution to start.'}
     >
-      <History
-        label="Net worth"
-        value={total}
-        history={past}
-        action={<Segmented label="Chart" value={chart} options={charts} onChange={show} />}
-      >
-        {chart === 'flow' ? (
-          <Cashflow
-            rows={rows}
-            context={context}
-            scope={{ kind: 'all' }}
-            initial={trailing(3, monthAt(Date.now()))}
-          />
-        ) : undefined}
-      </History>
-      <Section title="Institutions">
-        <Institutions institutions={institutions} />
-      </Section>
-      {pending.length > 0 && (
+      <Tiles layout={tilesOf(board, home)} board={board} />
+      {data.proposed.length > 0 && (
         <Section id="confirm" title="Transfers to confirm">
-          <Proposals proposals={pending} />
+          <Proposals proposals={data.proposed} />
         </Section>
       )}
-      <Section
-        title="Transfers"
-        empty={!routes.length && 'No transfers between your accounts in the last 12 months.'}
-      >
-        <Transfers routes={routes} />
-      </Section>
     </Page>
   )
 }

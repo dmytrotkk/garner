@@ -24,11 +24,19 @@ export type Link = {
   state: 'connected' | 'missing' | 'confirm' | 'failed'
 }
 
+export const handoffs = [
+  'claude://claude.ai/new?q=',
+  'codex://new?prompt=',
+  'claude-cli://open?q=',
+] as const
+export type Handoff = `${(typeof handoffs)[number]}${string}`
+
 export type Host = Sql & {
   transport: Transport
   icon: Icon
   links: (connect: boolean) => Promise<Link[]>
   address: () => Promise<string>
+  handoff: (url: Handoff) => Promise<void>
 }
 
 export type Frame = { id: number } & (

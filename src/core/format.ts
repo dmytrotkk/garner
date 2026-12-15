@@ -1,8 +1,9 @@
-export type MoneyFormat = 'full' | 'compact' | 'price'
+export type MoneyFormat = 'full' | 'compact' | 'rough' | 'price'
 
 const styles = {
   full: {},
   compact: { notation: 'compact', maximumFractionDigits: 1 },
+  rough: { notation: 'compact' },
   cents: { maximumSignificantDigits: 4 },
 } as const satisfies Record<string, Intl.NumberFormatOptions>
 
@@ -18,6 +19,8 @@ const days = new Intl.DateTimeFormat('en-US', {
 })
 
 export const dash = '-'
+
+export const dayMs = 86_400_000
 
 export const date = (time: number) => days.format(time)
 
@@ -52,9 +55,13 @@ const moments = new Intl.DateTimeFormat('en-US', {
 export const moment = (time: number) => `${moments.format(time)} UTC`
 
 export const timed = (time: number) => {
-  const clock = time % 86_400_000
+  const clock = time % dayMs
   return clock < 43_200_000 || clock >= 43_201_000
 }
+
+const monthNames = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' })
+
+export const monthName = (time: number) => monthNames.format(time)
 
 export const monthShort = (time: number) => shortMonths.format(time)
 
@@ -63,7 +70,8 @@ const iso = new Intl.DateTimeFormat('en-CA')
 export const local = (time: number) => iso.format(time)
 
 export function money(value: number, currency: string, format: MoneyFormat = 'full'): string {
-  const style = format === 'price' ? (value < 1 ? 'cents' : 'full') : format
+  const short = format === 'compact' && Math.abs(value) < 1000
+  const style = format === 'price' ? (value < 1 ? 'cents' : 'full') : short ? 'rough' : format
   const key = `${currency} ${style}`
   const formatter =
     formatters.get(key) ??
@@ -90,6 +98,9 @@ export const plural = (count: number, noun: string, many = `${noun}s`) =>
 
 export const percent = (value: number) => shares.format(value)
 
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error)
+
 export const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
 
 export const units = (quantity: bigint, decimals: number) => Number(quantity) / 10 ** decimals
@@ -98,12 +109,12 @@ const minor = new Set(
   'a an and as at but by for from in into nor of on onto or per so the to via with yet'.split(' '),
 )
 
+export const sentence = (label: string) => `${label.charAt(0).toUpperCase()}${label.slice(1)}`
+
 export const title = (label: string) =>
   label
     .split(' ')
     .map((word, index, words) =>
-      index > 0 && index < words.length - 1 && minor.has(word)
-        ? word
-        : `${word.charAt(0).toUpperCase()}${word.slice(1)}`,
+      index > 0 && index < words.length - 1 && minor.has(word) ? word : sentence(word),
     )
     .join(' ')

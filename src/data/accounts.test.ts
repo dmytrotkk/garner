@@ -185,3 +185,29 @@ test('a manual holding reads back exactly as typed', async () => {
     expect(position && formatUnits(BigInt(position.quantity), position.decimals)).toBe(amount)
   }
 })
+
+test('a manual account holds dollars and euros beside coins, and is no cash account once they are removed', async () => {
+  const { db, institution } = await open()
+  const exchange = await createManualAccount(db, institution.id, 'Exchange', 3_000)
+  const view = async () => {
+    const { institutions } = await portfolio(db)
+    return institutions.flatMap(({ accounts }) => accounts).find(({ id }) => id === exchange.id)
+  }
+  await setHolding(db, exchange.id, bitcoin, '1')
+  await setHolding(db, exchange.id, 'fiat:USD', '250.5')
+  await setHolding(db, exchange.id, 'fiat:EUR', '100')
+  expect(
+    await db.read(q.selectFrom('asset').select('name').where('id', 'like', 'fiat:%').orderBy('id')),
+  ).toEqual([{ name: 'Euro' }, { name: 'US Dollar' }])
+  await db.write(
+    q.insertInto('price').values([
+      { assetId: bitcoin, day: '2026-09-25', usd: 100_000 },
+      { assetId: 'fiat:USD', day: '2026-09-25', usd: 1 },
+      { assetId: 'fiat:EUR', day: '2026-09-25', usd: 1.25 },
+    ]),
+  )
+  expect(await view()).toMatchObject({ crypto: 100_000, fiat: 375.5, cash: true, coins: true })
+  await setHolding(db, exchange.id, 'fiat:USD', '0')
+  await setHolding(db, exchange.id, 'fiat:EUR', '0')
+  expect(await view()).toMatchObject({ crypto: 100_000, fiat: 0, cash: false, coins: true })
+})

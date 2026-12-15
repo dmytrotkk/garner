@@ -1,4 +1,5 @@
 import type { ExpressionBuilder } from 'kysely'
+import { dayMs } from '../core/format.ts'
 import type { Db } from './db.ts'
 import {
   type CanonicalId,
@@ -42,7 +43,14 @@ export type Via = 'user' | 'twin' | 'route'
 export type Transfer =
   | { state: 'unmatched' }
   | { state: 'proposed'; with: readonly Candidate[] }
-  | { state: 'paired'; via: Via; with: LegKey; sent: bigint; received: bigint }
+  | {
+      state: 'paired'
+      via: Via
+      with: LegKey
+      sent: bigint
+      received: bigint
+      saved: boolean
+    }
   | { state: 'external' }
 
 export const peer = (transfer: Transfer) =>
@@ -55,9 +63,9 @@ export const peer = (transfer: Transfer) =>
 export type Leg = { key: LegKey; time: number; asset: CanonicalId; quantity: bigint; party: string }
 
 const window = 4
-export const daysOf = (time: number) => Math.floor(time / 86_400_000)
-const max = (a: bigint, b: bigint) => (a > b ? a : b)
-const min = (a: bigint, b: bigint) => (a < b ? a : b)
+export const daysOf = (time: number) => Math.floor(time / dayMs)
+export const max = (a: bigint, b: bigint) => (a > b ? a : b)
+export const min = (a: bigint, b: bigint) => (a < b ? a : b)
 
 const fitOf = (sent: bigint, received: bigint, asset: CanonicalId): Fit | undefined => {
   if (received === sent) return 'exact'
@@ -77,12 +85,15 @@ export function pair(
   const byKey = new Map(legs.map((leg) => [legKey(leg.key), leg]))
   const free = new Set(byKey.keys())
   const result = new Map<string, Transfer>()
+  const routes = new Set(routed.map(({ fromId, toId }) => `${fromId} ${toId}`))
+  const isSaved = (out: Leg, into: Leg) => routes.has(`${out.key.accountId} ${into.key.accountId}`)
   const bind = (a: Leg, b: Leg, via: Via) => {
     const [out, into] = a.quantity < 0n ? [a, b] : [b, a]
     const sent = -out.quantity
     const received = into.quantity
-    result.set(legKey(out.key), { state: 'paired', via, with: into.key, sent, received })
-    result.set(legKey(into.key), { state: 'paired', via, with: out.key, sent, received })
+    const bound = { state: 'paired', via, sent, received, saved: isSaved(out, into) } as const
+    result.set(legKey(out.key), { ...bound, with: into.key })
+    result.set(legKey(into.key), { ...bound, with: out.key })
     free.delete(legKey(out.key))
     free.delete(legKey(into.key))
   }
@@ -121,14 +132,10 @@ export function pair(
           other.key.accountId !== leg.key.accountId &&
           other.quantity < 0n !== leg.quantity < 0n,
       )
-  const saved = new Set(routed.map(({ fromId, toId }) => `${fromId} ${toId}`))
   for (const out of rest) {
     if (out.quantity >= 0n || !free.has(legKey(out.key))) continue
     const [into] = around(out)
-      .filter(
-        (leg) =>
-          leg.quantity === -out.quantity && saved.has(`${out.key.accountId} ${leg.key.accountId}`),
-      )
+      .filter((leg) => leg.quantity === -out.quantity && isSaved(out, leg))
       .sort(
         (a, b) =>
           Math.abs(a.time - out.time) - Math.abs(b.time - out.time) ||

@@ -11,7 +11,7 @@ export type Ranked<Item> = Group<Item> & { tier: number }
 
 export type Index = { vocab: readonly string[]; docs: readonly (readonly Uint32Array[])[] }
 
-export type Hits = { tokens: Uint8Array; typo: boolean }
+type Hits = { tokens: Uint8Array; typo: boolean }
 
 export const plain = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
 

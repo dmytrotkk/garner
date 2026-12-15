@@ -1,8 +1,8 @@
-import { units } from '../core/format.ts'
+import { dayMs, units } from '../core/format.ts'
 import type { Db } from './db.ts'
 import { ledger } from './ledger.ts'
 import { type AssetId, type CanonicalId, type Day, dayOf, type Price, q } from './schema.ts'
-import { display, settings } from './settings.ts'
+import { type Currency, display, settings } from './settings.ts'
 
 type Held = { canonical: CanonicalId; units: number }
 
@@ -36,12 +36,13 @@ export const prices = (ids: Iterable<CanonicalId>) =>
     .where('assetId', 'in', [...new Set(ids)])
     .orderBy('day')
 
-export function* walk(rows: readonly Row[], to: Day): Generator<[Day, Held[]]> {
+export function* walk(rows: readonly Row[], to: Day, from?: Day): Generator<[Day, Held[]]> {
   const first = rows[0]
   if (!first) return
   const byDay = Map.groupBy(rows, ({ day }) => day)
   const open = new Map<string, Held>()
-  for (let time = Date.parse(first.day); time <= Date.parse(to); time += 86_400_000) {
+  const start = from && from < first.day ? from : first.day
+  for (let time = Date.parse(start); time <= Date.parse(to); time += dayMs) {
     const day = dayOf(time)
     for (const { accountId, assetId, canonical, units } of byDay.get(day) ?? [])
       open.set(`${accountId} ${assetId}`, { canonical, units })
@@ -61,24 +62,89 @@ export function carry(rows: readonly Price[]) {
 
 type Scope = { institutionId?: string | undefined; cash?: boolean }
 
-export async function history(db: Db, { institutionId, cash }: Scope = {}, now = Date.now()) {
+export type Point = { day: Day; crypto: number; cash: number }
+
+async function priced(db: Db, { institutionId, cash }: Scope) {
   const [all, { currency }] = await Promise.all([
     closings(db, institutionId),
     settings(db).then((stored) => display(db, stored.currency)),
   ])
   const rows = cash ? all.filter(({ canonical }) => canonical.startsWith('fiat:')) : all
+  const canonicals = rows.map(({ canonical }) => canonical)
+  return { rows, currency, list: await db.read(prices([`fiat:${currency}`, ...canonicals])) }
+}
+
+type Priced = Awaited<ReturnType<typeof priced>>
+
+const pointsOf = ({ rows, currency, list }: Priced, now: number) => {
   const fiat: CanonicalId = `fiat:${currency}`
-  const at = carry(await db.read(prices([fiat, ...rows.map(({ canonical }) => canonical)])))
-  const points = walk(rows, dayOf(now))
-    .flatMap(([day, held]) => {
+  const at = carry(list)
+  return walk(rows, dayOf(now))
+    .flatMap(([day, held]): Point[] => {
       const usd = at(day)
       const rate = currency === 'USD' ? 1 : usd.get(fiat)
-      const total = held.reduce(
-        (sum, { canonical, units }) => sum + units * (usd.get(canonical) ?? 0),
-        0,
-      )
-      return rate ? [{ day, value: total / rate }] : []
+      if (!rate) return []
+      const sums = { crypto: 0, cash: 0 }
+      for (const { canonical, units } of held)
+        sums[canonical.startsWith('fiat:') ? 'cash' : 'crypto'] += units * (usd.get(canonical) ?? 0)
+      return [{ day, crypto: sums.crypto / rate, cash: sums.cash / rate }]
     })
     .toArray()
-  return { currency, points }
+}
+
+async function worth(db: Db, scope: Scope = {}, now = Date.now()) {
+  const found = await priced(db, scope)
+  return { currency: found.currency, points: pointsOf(found, now) }
+}
+
+export async function worths(db: Db, now = Date.now()) {
+  const found = await priced(db, {})
+  const each = Map.groupBy(found.rows, ({ accountId }) => accountId)
+  return {
+    points: pointsOf(found, now),
+    byAccount: new Map([...each].map(([id, rows]) => [id, pointsOf({ ...found, rows }, now)])),
+  }
+}
+
+export async function history(db: Db, scope?: Scope, now?: number) {
+  const { currency, points } = await worth(db, scope, now)
+  return {
+    currency,
+    points: points.map(({ day, crypto, cash }) => ({ day, value: crypto + cash })),
+  }
+}
+
+const gap = 7 * dayMs
+
+const startOf = (own: readonly Price[]) =>
+  own.findLast(({ day }, index) => {
+    const before = own[index - 1]
+    return !before || Date.parse(day) - Date.parse(before.day) > gap
+  })?.day
+
+export async function closes(
+  db: Db,
+  ids: readonly CanonicalId[],
+  currency: Currency,
+  now = Date.now(),
+): Promise<ReadonlyMap<CanonicalId, readonly number[]>> {
+  const fiat: CanonicalId = `fiat:${currency}`
+  const rows = await db.read(prices([fiat, ...ids]))
+  const at = carry(rows)
+  const own = Map.groupBy(rows, ({ assetId }) => assetId)
+  const series = ids.map((id) => ({
+    id,
+    since: startOf(own.get(id) ?? []),
+    values: [] as number[],
+  }))
+  for (let time = Date.parse(rows[0]?.day ?? dayOf(now)); time <= now; time += dayMs) {
+    const day = dayOf(time)
+    const usd = at(day)
+    const rate = currency === 'USD' ? 1 : usd.get(fiat)
+    for (const { id, since, values } of series) {
+      const price = usd.get(id)
+      if (rate && price !== undefined && since && day >= since) values.push(price / rate)
+    }
+  }
+  return new Map(series.map(({ id, values }) => [id, values]))
 }

@@ -2,7 +2,7 @@ import { formatUnits } from 'viem'
 import { plural } from '../core/format.ts'
 import { uuidv7 } from '../core/id.ts'
 import type { Db } from './db.ts'
-import { type Movement, type MovementKey, movements, partyOf, rules } from './ledger.ts'
+import { type Movement, type MovementKey, movements, paired, partyOf, rules } from './ledger.ts'
 import { type MerchantKind, merchantKinds, merchants } from './merchants.ts'
 import { categoryTypes, dayOf, exists, type Kind, q, type Source, scale } from './schema.ts'
 import { daysOf } from './transfers.ts'
@@ -45,6 +45,8 @@ const icons = [
 ] as const
 
 export type CategoryIcon = (typeof icons)[number]
+
+export const feesId = '01a1095c-340e-7534-8631-b92b287bfec0'
 
 const swap = (legs: readonly { kind: Kind }[]) => legs.some(({ kind }) => kind === 'trade')
 
@@ -131,7 +133,8 @@ export function pending(rows: readonly Movement[]) {
   for (const { party, assignment } of all)
     if (party && assignment.state !== 'chosen') alike.set(party, (alike.get(party) ?? 0) + 1)
   return {
-    movements: parties(all).reduce((sum, [, group]) => sum + group.length, 0),
+    movements: all.filter((row) => row.party && row.assignment.state === 'open' && !paired(row))
+      .length,
     alike,
   }
 }
@@ -416,6 +419,7 @@ export async function clearAi(db: Db) {
       .where('id', 'in', linkedBy('ai'))
       .where('id', 'not in', linkedBy('user')),
     q.deleteFrom('identity').where('source', '=', 'ai'),
+    q.deleteFrom('billing').where('source', '=', 'ai'),
   )
 }
 

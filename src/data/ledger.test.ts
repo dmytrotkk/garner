@@ -177,6 +177,7 @@ test('the ledger of an institution folds the entries and balances of its account
     {
       ref: 'row:c',
       time: at(4),
+      paidAt: null,
       memo: null,
       assetId: euro,
       quantity: 9n,
@@ -186,6 +187,7 @@ test('the ledger of an institution folds the entries and balances of its account
     {
       ref: 'row:b',
       time: at(3),
+      paidAt: null,
       memo: 'Exchange',
       assetId: euro,
       quantity: -51n,
@@ -195,6 +197,7 @@ test('the ledger of an institution folds the entries and balances of its account
     {
       ref: `row:${at(1)}`,
       time: at(1),
+      paidAt: null,
       memo: null,
       assetId: euro,
       quantity: -10n,

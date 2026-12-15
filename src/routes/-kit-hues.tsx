@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { dayMs } from '../core/format.ts'
 import type { CategoryIcon } from '../data/categories.ts'
 import { type Emblem, emblems, type Palette, palettes } from '../data/looks.ts'
 import { Card } from '../ui/card.tsx'
 import { BlendChart, type Slice } from '../ui/charts/blend.tsx'
+import { sumOf } from '../ui/charts/layer.ts'
 import { LineChart } from '../ui/charts/line.tsx'
 import { type Hue, hues } from '../ui/hues.ts'
 import { Icon } from '../ui/icon.tsx'
@@ -109,8 +111,6 @@ const year = [
   }),
 }))
 
-const sum = (all: readonly Slice[]) => all.reduce((total, { value }) => total + value, 0)
-
 const across = (columns: readonly { slices: readonly Slice[] }[]) =>
   slices(
     Object.fromEntries(
@@ -119,11 +119,11 @@ const across = (columns: readonly { slices: readonly Slice[] }[]) =>
           columns.flatMap((column) => column.slices),
           ({ key }) => key,
         ),
-      ].map(([key, group]) => [key, sum(group)]),
+      ].map(([key, group]) => [key, sumOf(group)]),
     ),
   )
 
-const total = sum(across(week))
+const total = sumOf(across(week))
 
 const cards = [
   {
@@ -168,10 +168,9 @@ const mixes: readonly Spend[] = [
   { Salary: 50, Freelance: 20, Interest: 15, Groceries: 15 },
 ]
 
-const day = 86_400_000
 const start = Date.UTC(2026, 2, 25)
 const daily = Array.from({ length: 180 }, (_, index) => ({
-  time: start + index * day,
+  time: start + index * dayMs,
   value: 48_000 + index * 55 + 7_000 * Math.sin(index / 19) + 2_600 * Math.sin(index / 5),
 }))
 
@@ -180,18 +179,18 @@ const money = (value: number) => <Money value={value} />
 function Looks() {
   const [shown, show] = useState<Palette>('aurora')
   const [chosen, choose] = useState<Emblem>('rocket')
+  const face = { glyph: emblemIcons[chosen], balance: <Money value={313.12} /> }
   return (
     <Card
       title="Card looks"
       description={`${palettes.length} palettes and ${emblems.length} icons, one of each picked at random for a new account`}
     >
       <div className="flex gap-6">
-        <div className="w-90 shrink-0">
-          <MeshCard
-            palette={shown}
-            name="Savings"
-            face={{ glyph: emblemIcons[chosen], balance: <Money value={313.12} /> }}
-          />
+        <div className="flex w-90 shrink-0 flex-col gap-3">
+          <MeshCard palette={shown} name="Savings" face={face} />
+          <div className="w-60">
+            <MeshCard palette={shown} name="Savings" face={face} frame="head" />
+          </div>
         </div>
         <div className="grid flex-1 grid-cols-3 content-start gap-1">
           {palettes.map((palette) => (
@@ -297,7 +296,7 @@ export function KitCards() {
               />
               <span className="flex justify-between">
                 <span className="text-dim">{label}</span>
-                <Money value={sum(slices)} />
+                <Money value={sumOf(slices)} />
               </span>
             </div>
           ))}

@@ -1,0 +1,68 @@
+@utility trim-ex {
+  text-box: trim-both ex alphabetic;
+}
+
+@utility trim-cap {
+  text-box: trim-both cap alphabetic;
+}
+
+@utility arrow-* {
+  display: inline-block;
+  width: calc(var(--spacing) * --value(number));
+  height: calc(var(--spacing) * --value(number));
+  vertical-align: calc(0.5cap - var(--spacing) * --value(number) / 2);
+}
+
+@utility foil {
+  position: relative;
+  overflow: hidden;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.7;
+    background-image: linear-gradient(
+      100deg,
+      transparent 34%,
+      var(--hue-red) 38%,
+      var(--hue-yellow) 43%,
+      var(--hue-green) 48%,
+      var(--hue-cyan) 53%,
+      var(--hue-blue) 58%,
+      var(--hue-purple) 62%,
+      transparent 66%
+    );
+    background-size: 300% 100%;
+    background-position: 100% 0;
+  }
+
+  [data-pressed] &::after {
+    animation: foil 220ms cubic-bezier(0.45, 0, 0.25, 1);
+
+    @media (prefers-reduced-motion: reduce) {
+      animation-name: foil-fade;
+    }
+  }
+}
+
+@keyframes foil {
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes foil-fade {
+  from {
+    background-position: 50% 0;
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.7;
+  }
+  to {
+    background-position: 50% 0;
+    opacity: 0;
+  }
+}

@@ -20,6 +20,13 @@ export function Money({ value, format, live }: MoneyProps) {
   return live ? <Morph text={text} /> : text
 }
 
+export const Gain = ({ amount, currency }: Sum) => (
+  <>
+    {amount > 0 && '+'}
+    <Money value={{ amount, currency }} />
+  </>
+)
+
 export function useScale(currency: Currency) {
   const { display, privacy } = root.useLoaderData()
   if (privacy) return undefined
@@ -27,11 +34,16 @@ export function useScale(currency: Currency) {
   return (amount: number, step: number) => tick(amount * rate, step * rate, display.currency)
 }
 
-export function useCompact(currency: Currency) {
+export function useTell(currency: Currency) {
   const { display, privacy } = root.useLoaderData()
   if (privacy) return undefined
   const rate = currency === 'USD' ? display.rate : 1
-  return (amount: number) => money(amount * rate, display.currency, 'compact')
+  return (amount: number, format?: MoneyFormat) => money(amount * rate, display.currency, format)
+}
+
+export function useCompact(currency: Currency) {
+  const tell = useTell(currency)
+  return tell && ((amount: number) => tell(amount, 'compact'))
 }
 
 export const code = (id: AssetId) => id.slice('fiat:'.length)

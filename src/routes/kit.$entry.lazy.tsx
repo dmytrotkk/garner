@@ -3,27 +3,43 @@ import {
   Alert02Icon,
   CheckmarkCircle02Icon,
   InformationCircleIcon,
-  RefreshIcon,
 } from '@hugeicons/core-free-icons'
 import { createLazyFileRoute } from '@tanstack/react-router'
-import { type ComponentType, useState } from 'react'
+import { RotateCw } from 'lucide-react'
+import { type ComponentType, type ReactNode, useState } from 'react'
 import { Button } from '../ui/button.tsx'
 import { Card } from '../ui/card.tsx'
+import { Dialog } from '../ui/dialog.tsx'
 import { Drop } from '../ui/drop.tsx'
+import { Field } from '../ui/field.tsx'
 import { type Column, Label } from '../ui/grid.tsx'
 import { Icon } from '../ui/icon.tsx'
+import { Input } from '../ui/input.tsx'
 import { Notice } from '../ui/notice.tsx'
 import { Page, Section } from '../ui/page.tsx'
 import { Table } from '../ui/table.tsx'
 import { Tooltip } from '../ui/tooltip.tsx'
 import type { Entry } from './-kit.tsx'
+import { KitCertificate } from './-kit-certificate.tsx'
+import { KitChartStyle } from './-kit-charts.tsx'
+import { KitCheque } from './-kit-cheque.tsx'
 import { KitDiscovery } from './-kit-discovery.tsx'
+import { KitHome } from './-kit-home.tsx'
 import { KitCards, KitCharts, KitHues } from './-kit-hues.tsx'
+import { KitImport } from './-kit-import.tsx'
 import { KitMerchants } from './-kit-merchants.tsx'
 import { KitNumbers } from './-kit-numbers.tsx'
-import { KitScan } from './-kit-scan.tsx'
+import { KitPaper, KitPaperMaterials, KitPaperObjects } from './-kit-paper.tsx'
+import { KitReceipt } from './-kit-receipt.tsx'
+import { KitRun } from './-kit-run.tsx'
+import { KitSizes } from './-kit-sizes.tsx'
+import { KitStack } from './-kit-stack.tsx'
+import { KitStamp } from './-kit-stamp.tsx'
+import { KitStampCard } from './-kit-stamp-card.tsx'
+import { KitSync } from './-kit-sync.tsx'
 import { KitTables } from './-kit-tables.tsx'
 import { KitUpdate } from './-kit-update.tsx'
+import { KitVisuals } from './-kit-visuals.tsx'
 import { KitWindow } from './-kit-window.tsx'
 import { Amount, Money } from './-money.tsx'
 import { useNotices } from './-notices.tsx'
@@ -55,27 +71,100 @@ function Type() {
   )
 }
 
-function Buttons() {
-  return (['md', 'sm'] as const).map((size) => (
-    <div key={size} className="flex items-center gap-3">
-      <Button size={size}>Primary</Button>
-      <Button size={size} variant="secondary">
-        Secondary
+function Shortcuts() {
+  const [ask, setAsk] = useState<'rename' | 'delete'>()
+  const close = () => setAsk(undefined)
+  const foot = (action: ReactNode) => (
+    <div className="ml-auto flex gap-2">
+      <Button variant="ghost" shortcut="escape" onClick={close}>
+        Cancel
       </Button>
-      <Button size={size} variant="ghost">
-        Ghost
-      </Button>
-      <Button size={size} disabled>
-        Disabled
-      </Button>
-      <Tooltip label="Add institution">
-        <Button size={size} variant="secondary">
-          <Icon icon={Add01Icon} />
-          With icon
-        </Button>
-      </Tooltip>
+      {action}
     </div>
-  ))
+  )
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <Button variant="ghost" shortcut="escape">
+          Cancel
+        </Button>
+        <Button variant="secondary" shortcut="escape">
+          Cancel
+        </Button>
+        <Button shortcut="return">Save</Button>
+        <Button variant="secondary" shortcut="delete">
+          Delete
+        </Button>
+        <Button size="sm" shortcut="return">
+          Small
+        </Button>
+      </div>
+      <div className="flex items-center gap-3">
+        <Button variant="secondary" onClick={() => setAsk('rename')}>
+          Rename…
+        </Button>
+        <Button variant="secondary" onClick={() => setAsk('delete')}>
+          Delete…
+        </Button>
+      </div>
+      <Dialog
+        title="Rename account"
+        open={ask === 'rename'}
+        onClose={close}
+        foot={foot(
+          <Button shortcut="return" onClick={close}>
+            Rename
+          </Button>,
+        )}
+      >
+        <Field label="Name">
+          <Input defaultValue="Revolut EUR" autoComplete="off" />
+        </Field>
+      </Dialog>
+      <Dialog
+        title="Delete account"
+        open={ask === 'delete'}
+        onClose={close}
+        foot={foot(
+          <Button shortcut="delete" onClick={close}>
+            Delete
+          </Button>,
+        )}
+      >
+        <p className="text-dim">
+          Its movements and balances leave Garner. The bank files stay on disk.
+        </p>
+      </Dialog>
+    </>
+  )
+}
+
+function Buttons() {
+  return (
+    <>
+      {(['md', 'sm'] as const).map((size) => (
+        <div key={size} className="flex items-center gap-3">
+          <Button size={size}>Primary</Button>
+          <Button size={size} variant="secondary">
+            Secondary
+          </Button>
+          <Button size={size} variant="ghost">
+            Ghost
+          </Button>
+          <Button size={size} disabled>
+            Disabled
+          </Button>
+          <Tooltip label="Add institution">
+            <Button size={size} variant="secondary">
+              <Icon icon={Add01Icon} />
+              With icon
+            </Button>
+          </Tooltip>
+        </div>
+      ))}
+      <Shortcuts />
+    </>
+  )
 }
 
 function Notices() {
@@ -100,7 +189,7 @@ function Notices() {
         text="Sync failed."
         action={
           <Button size="sm" variant="secondary">
-            <Icon icon={RefreshIcon} />
+            <Icon icon={RotateCw} />
             Retry
           </Button>
         }
@@ -151,14 +240,31 @@ const pages: Record<Entry['id'], ComponentType> = {
   buttons: Buttons,
   glass: KitWindow,
   notices: Notices,
-  scanner: KitScan,
+  visuals: KitVisuals,
   update: KitUpdate,
+  sync: KitSync,
   drop: Drops,
   tables: Tables,
   charts: KitCharts,
   cards: KitCards,
+  home: KitHome,
+  sizes: KitSizes,
+  'chart-style': KitChartStyle,
   discovery: KitDiscovery,
+  run: KitRun,
   merchants: KitMerchants,
+  'paper-objects': KitPaperObjects,
+  'paper-materials': KitPaperMaterials,
+  'paper-receipt': KitReceipt,
+  'paper-stack': KitStack,
+  'paper-stamp': KitStamp,
+  'paper-cheque': KitCheque,
+  'paper-stamp-card': KitStampCard,
+  'paper-import': KitImport,
+  'paper-certificate': KitCertificate,
+  'paper-movements': () => <KitPaper id="movements" />,
+  'paper-account': () => <KitPaper id="account" />,
+  'paper-coverage': () => <KitPaper id="coverage" />,
 }
 
 function Kit() {

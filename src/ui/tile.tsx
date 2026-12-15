@@ -1,6 +1,5 @@
+import { Glyph } from './glyph.tsx'
 import type { Hue } from './hues.ts'
-import type { IconSvgElement } from './icon.tsx'
-import { Icon } from './icon.tsx'
 
 const sizes = {
   sm: 'size-5 **:data-icon:size-3.5',
@@ -12,12 +11,16 @@ const variants = { soft: 'bg-tile text-tile', solid: 'bg-tile-solid' }
 
 type Props = {
   hue: Hue
-  icon: IconSvgElement
+  icon: Glyph
   size?: keyof typeof sizes
   variant?: keyof typeof variants
 }
 
-export const Blank = () => <span className="size-5 shrink-0 rounded-tile bg-fill" />
+const blanks = { sm: 'size-5', md: 'size-8' }
+
+export const Blank = ({ size = 'sm' }: { size?: keyof typeof blanks }) => (
+  <span className={`block shrink-0 rounded-tile bg-fill ${blanks[size]}`} />
+)
 
 export function Tile({ hue, icon, size = 'md', variant = 'soft' }: Props) {
   return (
@@ -25,7 +28,7 @@ export function Tile({ hue, icon, size = 'md', variant = 'soft' }: Props) {
       data-hue={hue}
       className={`grid shrink-0 place-items-center rounded-tile ${variants[variant]} ${sizes[size]}`}
     >
-      <Icon icon={icon} />
+      <Glyph glyph={icon} />
     </span>
   )
 }

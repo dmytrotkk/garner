@@ -66,7 +66,7 @@ export function Combobox({ name, options, placeholder, initial, onChange }: Prop
                 <Base.Item
                   key={value}
                   value={value}
-                  className="flex h-9 select-none items-center gap-2 rounded-control px-2.5 outline-none data-highlighted:bg-fill"
+                  className="flex h-9 select-none items-center gap-2 rounded-control px-2.5 data-highlighted:bg-fill"
                 >
                   {icon && <Icon icon={icon} />}
                   <Label text={label} note={note} />

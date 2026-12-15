@@ -2,7 +2,7 @@ import type { Assignment, Movement, MovementKey } from './ledger.ts'
 import type { AssetId } from './schema.ts'
 import { type Candidate, type LegKey, legKey, type Via } from './transfers.ts'
 
-export type Amount = { assetId: AssetId; quantity: bigint }
+type Amount = { assetId: AssetId; quantity: bigint }
 
 type Flow = { key: MovementKey; time: number } & (
   | { state: 'internal'; from: string; to: string; via: Via; sent: Amount; received: Amount }
@@ -58,41 +58,6 @@ export const flows = (movements: readonly Movement[]): Flow[] =>
       },
     ]
   })
-
-export type Route = {
-  from: string
-  to: string
-  assetId: AssetId
-  sent: bigint
-  received: bigint
-  count: number
-  last: number
-}
-
-export const routes = (all: readonly Flow[]): Route[] =>
-  [
-    ...Map.groupBy(
-      all.flatMap((flow) => (flow.state === 'internal' ? [flow] : [])),
-      ({ from, to, sent }) => `${from} ${to} ${sent.assetId}`,
-    ).values(),
-  ]
-    .flatMap((group) => {
-      const [first] = group
-      return first
-        ? [
-            {
-              from: first.from,
-              to: first.to,
-              assetId: first.sent.assetId,
-              sent: group.reduce((total, { sent }) => total + sent.quantity, 0n),
-              received: group.reduce((total, { received }) => total + received.quantity, 0n),
-              count: group.length,
-              last: Math.max(...group.map(({ time }) => time)),
-            },
-          ]
-        : []
-    })
-    .sort((a, b) => b.count - a.count || b.last - a.last)
 
 export type Proposal = {
   key: LegKey

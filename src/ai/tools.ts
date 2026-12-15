@@ -1,3 +1,4 @@
+import { messageOf } from '../core/format.ts'
 import { z } from '../core/zod.ts'
 import { createEvmAccount, createInstitution, rename } from '../data/accounts.ts'
 import { categorize, fields, reasons } from '../data/categories.ts'
@@ -276,6 +277,6 @@ export async function call(ctx: Context, name: string, input: unknown): Promise<
   try {
     return await mask(ctx.db, await found.run(ctx, args))
   } catch (error) {
-    throw new Error(await mask(ctx.db, error instanceof Error ? error.message : String(error)))
+    throw new Error(await mask(ctx.db, messageOf(error)))
   }
 }

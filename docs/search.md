@@ -1,6 +1,6 @@
 # garner search
 
-One search for the whole app, in the one palette: institutions, accounts, assets, merchants, categories, pages and actions by name, every movement by its words, narrowed by a period, an amount and three flags, with one results page behind it. Proposed on 2026-10-21 and agreed the same day, every decision below as recommended; built the same day in step 28 of `foundation.md`. No table, no migration, no dependency, nothing derived stored.
+One search for the whole app, in the one palette: institutions, accounts, assets, merchants, categories, pages and actions by name, every movement by its words, narrowed by a period, an amount and a few flags, with one results page behind it. Proposed on 2026-10-21 and agreed the same day, every decision below as recommended; built the same day in step 28 of `foundation.md`. No table, no migration, no dependency, nothing derived stored.
 
 ## Why
 
@@ -24,9 +24,10 @@ From Cmd+K or the window bar field, Enter opens the thing named, or the list of 
 6. What something cost: `spent groceries last month` reads `Spent matching "groceries" in September 2026` with its Spent; `how much did i spend on eating out this year`.
 7. An amount: `12.99` exactly, `82` from 82.00 to 82.99, `over 500`, `more than 500`, `under 5 coffee`, `over 100 under 200`, `50 to 100`, `between 50 and 100`, `50-100`, `2,000` for the amount 2000.
 8. What waits: `uncategorized`, `uncategorized over 100`, `uncategorised last month`.
-9. An action: `import`, `hide balances`, `rename revolut`, `sync`, `show values in eur`.
-10. See all, refine, go back: Enter on a Movements row pushes `/movements?q=...`, Edit search reopens the palette with the text selected, Back returns.
-11. See the reading and override it: `march` reads March 2026 and `"march"` the word; `2025` is a year and `2045` an amount; `4821` is an amount, with a words row offering `"4821"` when a memo carries it.
+9. What the banks took: `fees`, `fees last year`, `exchange fees revolut`, `fees over 5`.
+10. An action: `import`, `hide balances`, `rename revolut`, `sync`, `show values in eur`.
+11. See all, refine, go back: Enter on a Movements row pushes `/movements?q=...`, Edit search reopens the palette with the text selected, Back returns.
+12. See the reading and override it: `march` reads March 2026 and `"march"` the word; `2025` is a year and `2045` an amount; `4821` is an amount, with a words row offering `"4821"` when a memo carries it.
 
 Not goals: a model or the network in matching or reading (Ask Garner waits on chat); a second search field (23p); stored state (tables, FTS, recents, pins); person, period or movement pages; operators, logic, negation, sort words; Portuguese query words, since bank text matches through folding; an MCP tool.
 
@@ -45,7 +46,7 @@ Every row is a `Command`: one anatomy, one list primitive, one Enter. Tiles foll
 | Merchant, new | Merchants | `kindIcons[kind]` | name | `kindLabel(kind)` | - | `/merchants/$merchantId` |
 | Category, new | Categories | its `sm` `Tile` | name | hint | - | `/categories/$categoryId` |
 | Page | Go to | its icon | label | - | - | its path |
-| Action | Actions, or the current object's name | its SF Symbol's Hugeicon | label | object name | - | `run()` |
+| Action | Actions, or the current object's name | its SF Symbol's icon | label | object name | - | `run()` |
 
 Destinations:
 - **Results page**: `/movements?q=`, the one new route, named for what it lists, not `/search`, since it has no field of its own. Without `q` it is every movement, Go to's Movements (decision 2).
@@ -64,7 +65,7 @@ export type Searchable = { group: string; label: string; note?: string; keywords
 export type Group<Item> = { label: string; items: Item[] }
 export type Ranked<Item> = Group<Item> & { tier: number }
 export type Index = { vocab: readonly string[]; docs: readonly (readonly Uint32Array[])[] }
-export type Hits = { tokens: Uint8Array; typo: boolean }
+type Hits = { tokens: Uint8Array; typo: boolean }
 
 export const plain: (text: string) => string
 export const words: (text: string) => string[]
@@ -87,9 +88,17 @@ A doc is a list of fields, a field its token ids in text order. `words` splits t
 `src/data/query.ts`, new and pure:
 
 ```ts
-export type Flag = 'spent' | 'received' | 'uncategorized'
-export type Figure = { value: bigint; places: number }
-export type Facet =
+export const feeFlags = {
+  charge: 'bank charges',
+  payment: 'payment fees',
+  exchange: 'exchange fees',
+  transfer: 'transfer fees',
+}
+export type Flag =
+  | 'spent' | 'received' | 'uncategorized'
+  | 'fees' | 'bank charges' | 'payment fees' | 'exchange fees' | 'transfer fees'
+type Figure = { value: bigint; places: number }
+type Facet =
   | { kind: 'period'; from: Day; to: Day }
   | { kind: 'amount'; value: Figure }
   | { kind: 'range'; from: Figure; to: Figure }
@@ -119,14 +128,19 @@ type Data = Pick<
   'rows' | 'context' | 'institutions' | 'holdings' | 'merchants' | 'byCategory'
 >
 type Built = { index: Index; worth: Float64Array }
-export type Total = { label: 'Spent' | 'Received' | 'Net'; amount: number }
-export type Found = { rows: Movement[]; typo: boolean; total: Total }
+type Total = { label: 'Spent' | 'Received' | 'Net' | 'Fees'; amount: number }
+export type Found = {
+  rows: Movement[]
+  typo: boolean
+  total: Total
+  fees?: Record<string, number>
+}
 
 export function matching(data: Data, query: Query, known?: (word: string) => boolean): Found
 export function useFind(commands: readonly Command[]): (input: string) => readonly Ranked<Command>[]
 ```
 
-`Route` is a type import from `./__root`: `ReturnType<typeof root.useLoaderData>` is `any`, the hook being generic over its router. `Built` is cached in a `WeakMap<readonly Movement[], Built>` keyed by the root loader's `rows`, shared by the palette and the results loader. `worth[i]` is movement `i`'s signed value in the display currency at its day's rate. `Found.rows` keep the loader's order, newest first; `typo` says a word reached movements only through a typo.
+`Route` is a type import from `./__root`: `ReturnType<typeof root.useLoaderData>` is `any`, the hook being generic over its router. `Built` is cached in a `WeakMap<readonly Movement[], Built>` keyed by the root loader's `rows`, shared by the palette and the results loader. `worth[i]` is movement `i`'s signed value in the display currency at its day's rate. `Found.rows` keep the loader's order, newest first; `typo` says a word reached movements only through a typo; `fees`, under a fee flag, the fees of each month.
 
 `src/routes/-layer.ts`: the palette arm gains its seed and one event.
 
@@ -233,7 +247,7 @@ So `revolut coffee`, `income` and `simao` are plain words, and nothing decides w
 | `today`, `yesterday` | that day |
 | `this` or `last` with `week`, `month`, `quarter`, `year` | that calendar unit; weeks start on Monday |
 | `last` N `days`, `weeks` | rolling, ending today |
-| `last` N `months`, `years` | whole units including the current one, as `trailing` |
+| `last` N `months`, `years` | whole units including the current one |
 | `past` N, a singular unit after N | as `last` N: `past 30 days`, `last 1 month` |
 | `q1` to `q4`, a year optional | that quarter |
 | a month name, a day and a year optional | that month or day: `march`, `may 12`, `mar 25`, `Oct 20, 2026` |
@@ -247,6 +261,8 @@ So `revolut coffee`, `income` and `simao` are plain words, and nothing decides w
 | `spent`, `spend`, `spending` | the Spent flag |
 | `received` | the Received flag |
 | `uncategorized`, `uncategorised` | the Uncategorized flag |
+| `fees` | the Fees flag: every movement a fee was paid on |
+| `bank charges`, `payment fees`, `exchange fees`, `transfer fees` | the fees of that kind |
 | `a all an and at by did do for from how i in is matching me movements much my of on show the to was what were with` | dropped |
 | `"..."` | words, never read |
 
@@ -259,12 +275,13 @@ Rules:
 - Numbers: the last separator is the decimal point, unless the number is 1 to 3 digits not starting with 0, one separator and exactly 3 digits (`1,200` and `1.200` are 1200, `0.005` stays 0.005), or repeats one separator (`1.234.567`); `1.234,56` is 1234.56. An amount from 2000 to this year is typed `2,000`, since `2000` is the year. A zero before another digit (`0042`) makes a word. Quantities come from `parseUnits(text, 18)`, never `Number`.
 - A bare number is an amount only. Digits in bank text are reached by quotes (`"4821"`), which the words row offers.
 - A name that collides with the vocabulary reads as the vocabulary; quotes reach the name (`"march"`). No typo correction toward the vocabulary: `marco`, a common name, is one edit from `march`, and a misspelled flag shows quoted, not understood.
+- Only the plural `fees` is a flag: `fee` stays a word, since banks print it in names (`Card fee`). Beside a fee flag `spent` is dropped, so `how much did I spend on fees` reads `Fees` and keeps the exchange and transfer fees, which are not spending.
 - The reading never depends on data; only the words row looks at it.
 
 ### The reading
 
 `reading(query)` prints one sentence, in a fixed order whatever the typing:
-- the subject: the flags in the order Spent, Received, Uncategorized, joined by "and" with the first capitalized (`Spent and received`), else Movements;
+- the subject: the flags in the order Spent, Received, Uncategorized, then the fees, joined by "and" with the first capitalized (`Spent and received`), else Movements;
 - the words as typed, in one quoted phrase: `matching "Pingo Doce"`;
 - the amounts: `of 82`, `of 50 to 100`, `over 50`, `under 20`, joined by "and", with no `of` after a flag (`Spent 50`); each number canonical at its typed precision with thousands grouped, so `1.200` prints 1,200 and `12,50` 12.50, and a separator read the wrong way shows;
 - the periods through `named`, after `on` for a day, `from` for a range, else `in`, joined by "and".
@@ -277,11 +294,12 @@ The reading is a fixed point, pinned by a test: `reading(parse(reading(q)))` equ
 
 `holds` compiles the facets once per query:
 - a period to millisecond bounds over `time`, both UTC days inclusive;
-- an amount or a range to bigint comparisons of `|quantity|`, the row's own asset net of its fee legs, as the Amount column prints it: `over 50` matches 60 EUR and 60 USD alike, and the word `eur` narrows to EUR rows;
+- an amount or a range to bigint comparisons of `|quantity|`, the row's own asset net of its fee legs, as the Amount column prints it: `over 50` matches 60 EUR and 60 USD alike, and the word `eur` narrows to EUR rows; under a fee flag the fee itself is compared, so `fees over 5` finds a fee above 5 and not a payment above 5;
 - the flags, from `internal(row, type)` and `spends(row, type)`, moved into `src/data/spending.ts` and called by `months()` and the Movements table's fold:
   - `spent`: not a trade, not internal, and an expense category in either sign or no category with money out: the month header's Spent rows;
   - `received`: not a trade, not internal, money in: the header's In;
-  - `uncategorized`: not a trade, assignment `open`.
+  - `uncategorized`: not a trade, no category (assignment `open`, or `unsure`, where the AI had no answer), and not a paired transfer (`uncategorized` in `ledger.ts`);
+  - `fees` and its four kinds: `feeOf(row, type)` gives a fee, of that kind (`ledger.md`, Fees on Home).
 
 `internal` is the Movements table's fold test and `months()`'s: a paired transfer, or a movement under a `transfer` category, Loans included. Search agrees with the month headers by construction.
 
@@ -290,6 +308,7 @@ The reading is a fixed point, pinned by a test: `reading(parse(reading(q)))` equ
 One figure, the same in the palette and on the page, since both call `matching`:
 - Spent under `spent`: minus the sum of `worth` over the matches, the headers' Spent of those rows but internal movements' fees and a short pair's shortfall, which the headers count under no category;
 - Received under `received`: the sum, the headers' In under its `Summary` name, as on a category page;
+- Fees under a fee flag: the fees alone, never the payments they were charged on, from `monthlyFees`, so it equals the Fees card on Home;
 - Net otherwise: the signed sum without paired legs (decision 7), so a person reads what was exchanged both ways, Loans included, a merchant what it cost net of refunds, and `savings` never nets a pocket move to 0. It differs from the headers' In minus Out by the transfer-category rows.
 
 It is in the display currency at each movement's day, shown whatever the currencies of the matches, rendered through `Money`.
@@ -307,8 +326,8 @@ It is in the display currency at each movement's day, shown whatever the currenc
 **Results page.** `/movements?q=` is a `Page` with no notices, like the merchant page:
 - title: the reading;
 - action: a secondary `sm` Button, Edit search, calling `refine(q)`;
-- `Summary`: the total first (Spent, Received or Net), then Movements, Average, Last seen;
-- `Section` Movements: `Movements` with `accounts` and `open`, so no match hides in a fold, grouped by month with each month's Spent, In and Out over the matches (`months(db, rows)`), 50 at a time;
+- `Summary`: the total first (Spent, Received, Net or Fees), then Movements, Average, Last seen;
+- `Section` Movements: `Movements` with `accounts` and `open`, so no match hides in a fold, grouped by month with each month's Spent, In and Out over the matches (`months(db, rows)`), 50 at a time; under a fee flag each month shows its Fees instead, and a Fee column takes the place of Category, which says little about a fee and left no room for both in a narrow window;
 - empty: the section's line `Nothing found.`, a sentence as on every page.
 
 **Keyboard.** Up and Down move, Enter runs, Esc closes, Cmd+K toggles. Digits, `.` and `,` always type. The first row is always highlighted, so Enter on `march` opens the period and on `revolut` the institution. Opened by Edit search, the palette selects its text: typing replaces it, Left or Right edits it.
@@ -374,10 +393,10 @@ Answered by Dmytro on 2026-10-21: every one as recommended.
 6. **Periods.** Monday weeks; `last N months` and `years` whole units with the current one, as Home's three months; `last N days` and `weeks` rolling; a bare month backward; a 4-digit number from 2000 to this year a year, not only a year holding data, which would tie the reading to the database, so an amount in that span is typed `2,000`. Alternative: such a number also offers its amount as a second row. Recommended: as written.
 7. **The total.** (a) One display-currency figure, Spent, Received or Net, the same in the palette and on the page. (b) The native net when every match shares one asset, absent across currencies. (c) The count alone in the palette. Net takes (i) every match, an account's word netting each pocket move to 0, (ii) In minus Out as the headers count, Loans left out, or (iii) every match but paired legs. Recommended: (a) with (iii).
 8. **Correcting a reading.** (a) Quotes, plus the words row, about 15 lines. (b) Quotes only. Recommended: (a).
-9. **Flags.** (a) Spent, received, uncategorized, as the month headers count them: a Loans or Transfers row is neither spent nor received, so `received simao` leaves out repayments under Loans, which `simao` counts in its Net. (b) Also refunds and to confirm. (c) As (a), `received` taking Loans, unlike the headers' In. `uncategorized` is the category half of the categorize notice's count, so the two numbers differ. Recommended: (a); `received` with a category's name gives its refunds, and Home lists what waits.
+9. **Flags.** (a) Spent, received, uncategorized, as the month headers count them: a Loans or Transfers row is neither spent nor received, so `received simao` leaves out repayments under Loans, which `simao` counts in its Net. (b) Also refunds and to confirm. (c) As (a), `received` taking Loans, unlike the headers' In. `uncategorized` is everything without a category, so it opens what the Movements card on Home counts. The categorize notice counts the part an AI app can still answer: not what it was already unsure of, nor a payment whose text is only a number. Until 2026-12-14 the flag left out the unsure ones and counted paired transfers. Recommended: (a); `received` with a category's name gives its refunds, and Home lists what waits. Fee flags joined on 2026-12-14, on Dmytro's yes, so the Fees card on Home opens exactly the fees it counts.
 10. **Palette leads.** (a) Movement and category rows lead with their `sm` `Tile` as in the table and Categorize, a movement with neither merchant nor category with the table's empty `fill` square: `Command.icon` gains a tile form, no token. Merchants keep their kind icon: the root holds no merchant's category. (b) Plain icons, that movement taking `DashedLineCircleIcon`. Also the window field's search icon in the input. Recommended: (a) and the icon.
 11. **Order and home.** Step 28 ahead of 25 Budgets, which kept migration 16 then and takes 18 since Discovery (step 29b) and card looks (step 23v) took 16 and 17. The design lands as `docs/search.md`, a fifth source-of-truth doc, not split into `design.md` and `ledger.md`. Recommended: both.
-12. **One matcher for the palette and Categorize.** Categorize's hints rank with its keywords and a hit inside a word no longer matches; typing shows at most 5 rows per palette group, today every match. Go to rows gain keywords for what their pages hold, about 5 lines: Home money flow, transfers, routes, confirm; Categories merchants, rules; Settings currency, privacy, connect. Recommended: both, in 28a.
+12. **One matcher for the palette and Categorize.** Categorize's hints rank with its keywords and a hit inside a word no longer matches; typing shows at most 5 rows per palette group, today every match. Go to rows gain keywords for what their pages hold, about 5 lines: Home money flow, transfers, confirm (routes went with its table, 2026-12-14); Categories merchants, rules; Settings currency, privacy, connect. Recommended: both, in 28a.
 13. **28d now or later.** Every `Combobox` on the same matcher, about 15 lines. Recommended: now.
 
 ## Plan
@@ -419,7 +438,7 @@ Each step ends with `bun check` and `bun test` green, a browser pane check on th
 - **Operators and logic**: `key:value`, `>` and `<`, `-word` and `not`, `or`, parentheses, sort words, `k` suffixes, currency symbols (dropped as punctuation), `about` and `~`, `last N quarters`.
 - **Binders and Tab completion** (`at bolt`, `in savings`, `from maria`): names are words, and every entity has its own row.
 - **Direction words for people** (`from`, `to`, `paid`, `sent`): `received` and the month In and Out say it.
-- **Flags that a word, a page or a column gives**: `transfers` and `income` (words those movements carry), `refunds`, `unsure`, `by ai`, `noted`, `to confirm` (Home's section and notice), `trades`, `fees` (the category's name), `out`.
+- **Flags that a word, a page or a column gives**: `transfers` and `income` (words those movements carry), `refunds`, `unsure`, `by ai`, `noted`, `to confirm` (Home's tile and section, the notice elsewhere), `trades`, `out`. `fees` was here too, as the category's name, until the Fees card counted fees no category holds.
 - **Dates the app never prints**: `12/05/2025`, ISO dates, weekdays, `before`, `after`, `until`, `last march`, `aug-oct`; day-first `20 oct` reads 20 in October and `oct 1-15` 15 on Oct 1, as the tests pin.
 - **Typo correction toward the vocabulary**: `marco` would read as March. **A top hit row and a fixed group order**: the first row is the best group's best row.
 - **Idle suggestions** (Spent this month, Uncategorized), **money flow, saved searches and filter tabs on the results page, the window bar field echoing its query**: worth asking once 28c is in use.

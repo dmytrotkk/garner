@@ -15,6 +15,7 @@ const row = (time: number, amount: string, balance: string, memo: string | null)
   ref: `row:${new Date(time).toISOString().slice(0, 10).replaceAll('-', '')}:EUR:${amount}:0`,
   legs: eur(amount) ? [{ leg: 'amount', kind: 'transfer' as const, amount: eur(amount) }] : [],
   balance: eur(balance),
+  paidAt: null,
   peer: null,
   memo,
 })

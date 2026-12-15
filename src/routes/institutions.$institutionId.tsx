@@ -55,7 +55,15 @@ const charts = [
 function InstitutionPage() {
   const { institution, files, past, spending, rows, context, slices } = Route.useLoaderData()
   const { byCategory } = root.useLoaderData()
-  const [chart, show] = useState<(typeof charts)[number]['value']>('total')
+  const [chosen, show] = useState<(typeof charts)[number]['value']>('total')
+  const columns = monthly(byCategory, spending.totals)
+  const filled = {
+    total: true,
+    spending: columns.some(({ slices }) => slices.length > 0),
+    flow: rows.length > 0,
+  }
+  const options = charts.filter(({ value }) => filled[value])
+  const chart = filled[chosen] ? chosen : 'total'
   const commands = institutionCommands(institution)
   const add = commands.find(({ id }) => id.startsWith('add-account '))
   const rest = commands.filter((command) => command !== add)
@@ -72,11 +80,15 @@ function InstitutionPage() {
         label="Total"
         value={institution.value}
         history={past}
-        action={<Segmented label="Chart" value={chart} options={charts} onChange={show} />}
+        action={
+          options.length > 1 && (
+            <Segmented label="Chart" value={chart} options={options} onChange={show} />
+          )
+        }
       >
         {chart === 'spending' ? (
           <BlendChart
-            columns={monthly(byCategory, spending.totals)}
+            columns={columns}
             format={(amount) => <Money value={{ amount, currency: spending.currency }} />}
             bleed
           />

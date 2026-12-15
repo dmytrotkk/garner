@@ -16,6 +16,7 @@ import { Route as DiscoveryRouteImport } from './routes/discovery.tsx'
 import { Route as FiatRouteImport } from './routes/fiat.tsx'
 import { Route as MovementsRouteImport } from './routes/movements.tsx'
 import { Route as SettingsRouteImport } from './routes/settings.tsx'
+import { Route as SubscriptionsRouteImport } from './routes/subscriptions.tsx'
 import { Route as AccountsAccountIdRouteImport } from './routes/accounts.$accountId.tsx'
 import { Route as AssetsAssetIdRouteImport } from './routes/assets.$assetId.tsx'
 import { Route as CategoriesCategoryIdRouteImport } from './routes/categories_.$categoryId.tsx'
@@ -57,6 +58,11 @@ const MovementsRoute = MovementsRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SubscriptionsRoute = SubscriptionsRouteImport.update({
+  id: '/subscriptions',
+  path: '/subscriptions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountsAccountIdRoute = AccountsAccountIdRouteImport.update({
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
   '/settings': typeof SettingsRoute
+  '/subscriptions': typeof SubscriptionsRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
   '/categories/$categoryId': typeof CategoriesCategoryIdRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
   '/settings': typeof SettingsRoute
+  '/subscriptions': typeof SubscriptionsRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
   '/categories/$categoryId': typeof CategoriesCategoryIdRoute
@@ -139,6 +147,7 @@ export interface FileRoutesById {
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
   '/settings': typeof SettingsRoute
+  '/subscriptions': typeof SubscriptionsRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
   '/categories_/$categoryId': typeof CategoriesCategoryIdRoute
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/fiat'
     | '/movements'
     | '/settings'
+    | '/subscriptions'
     | '/accounts/$accountId'
     | '/assets/$assetId'
     | '/categories/$categoryId'
@@ -173,6 +183,7 @@ export interface FileRouteTypes {
     | '/fiat'
     | '/movements'
     | '/settings'
+    | '/subscriptions'
     | '/accounts/$accountId'
     | '/assets/$assetId'
     | '/categories/$categoryId'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/fiat'
     | '/movements'
     | '/settings'
+    | '/subscriptions'
     | '/accounts/$accountId'
     | '/assets/$assetId'
     | '/categories_/$categoryId'
@@ -206,6 +218,7 @@ export interface RootRouteChildren {
   FiatRoute: typeof FiatRoute
   MovementsRoute: typeof MovementsRoute
   SettingsRoute: typeof SettingsRoute
+  SubscriptionsRoute: typeof SubscriptionsRoute
   AccountsAccountIdRoute: typeof AccountsAccountIdRoute
   AssetsAssetIdRoute: typeof AssetsAssetIdRoute
   CategoriesCategoryIdRoute: typeof CategoriesCategoryIdRoute
@@ -264,6 +277,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/subscriptions': {
+      id: '/subscriptions'
+      path: '/subscriptions'
+      fullPath: '/subscriptions'
+      preLoaderRoute: typeof SubscriptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/accounts/$accountId': {
@@ -326,6 +346,7 @@ const rootRouteChildren: RootRouteChildren = {
   FiatRoute: FiatRoute,
   MovementsRoute: MovementsRoute,
   SettingsRoute: SettingsRoute,
+  SubscriptionsRoute: SubscriptionsRoute,
   AccountsAccountIdRoute: AccountsAccountIdRoute,
   AssetsAssetIdRoute: AssetsAssetIdRoute,
   CategoriesCategoryIdRoute: CategoriesCategoryIdRoute,

@@ -188,11 +188,13 @@ export function DataTable<Row extends RowData>({
               key={column.id}
               type="button"
               onClick={state?.getToggleSortingHandler()}
-              className={`flex items-center gap-1 transition hover:text-ink ${place(column)} ${direction ? 'text-ink' : ''}`}
+              className={`flex transition hover:text-ink ${place(column)} ${direction ? 'text-ink' : ''}`}
             >
-              {column.header}
-              {direction === 'asc' && <ArrowUp aria-hidden="true" className="size-3" />}
-              {direction === 'desc' && <ArrowDown aria-hidden="true" className="size-3" />}
+              <span>
+                {column.header}
+                {direction === 'asc' && <ArrowUp aria-hidden="true" className="arrow-3 ml-1" />}
+                {direction === 'desc' && <ArrowDown aria-hidden="true" className="arrow-3 ml-1" />}
+              </span>
             </button>
           ) : (
             <span key={column.id} className={`flex ${place(column)}`}>

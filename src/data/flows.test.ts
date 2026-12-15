@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { parseUnits } from 'viem'
-import { flows, proposals, routes } from './flows.ts'
+import { flows, proposals } from './flows.ts'
 import type { Movement } from './ledger.ts'
 import type { Transfer } from './transfers.ts'
 
@@ -17,6 +17,7 @@ const transfer = (
   accountId,
   ref,
   time,
+  paidAt: null,
   memo: 'pocket',
   assetId: 'fiat:EUR',
   quantity: e(amount),
@@ -34,12 +35,13 @@ const plain = (kind: 'fee' | 'income' | 'trade', amount: string): Movement => ({
   accountId: 'current',
   ref: `${kind}-1`,
   time: at(5),
+  paidAt: null,
   memo: kind,
   assetId: 'fiat:EUR',
   quantity: e(amount),
   note: null,
   ...(kind === 'trade'
-    ? { kind }
+    ? { kind, fee: 0n }
     : {
         kind,
         party: kind,
@@ -58,6 +60,7 @@ const paired = (
   with: { ...withKey, leg: 'amount' },
   sent: e(sent),
   received: e(received),
+  saved: false,
 })
 
 test('a pair is one internal edge from the sender, a proposal undecided, the rest outside, trades nothing', () => {
@@ -113,45 +116,6 @@ test('a pair is one internal edge from the sender, a proposal undecided, the res
     'transfer',
     'fee',
     'income',
-  ])
-})
-
-test('routes group internal flows by sender, receiver and asset, most used first', () => {
-  const pair = (ref: string, day: number, amount: string, to = 'savings', received = amount) =>
-    transfer(
-      'current',
-      ref,
-      at(day),
-      `-${amount}`,
-      paired({ accountId: to, ref: `${ref}-in` }, amount, received),
-    )
-  const result = routes(
-    flows([
-      pair('a', 1, '100'),
-      pair('b', 9, '50', 'savings', '48'),
-      pair('c', 3, '200', 'activo'),
-      transfer('current', 'd', at(2), '-5', { state: 'unmatched' }),
-    ]),
-  )
-  expect(result).toEqual([
-    {
-      from: 'current',
-      to: 'savings',
-      assetId: 'fiat:EUR',
-      sent: e('150'),
-      received: e('148'),
-      count: 2,
-      last: at(9),
-    },
-    {
-      from: 'current',
-      to: 'activo',
-      assetId: 'fiat:EUR',
-      sent: e('200'),
-      received: e('200'),
-      count: 1,
-      last: at(3),
-    },
   ])
 })
 

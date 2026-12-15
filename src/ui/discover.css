@@ -1,0 +1,32 @@
+@utility roll {
+  transition-property: translate, opacity, filter;
+  transition-duration: 500ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0ms;
+  }
+}
+
+@utility meter {
+  appearance: none;
+
+  &::-webkit-progress-bar {
+    background-color: var(--color-fill);
+    border-radius: var(--radius-chip);
+  }
+
+  &::-webkit-progress-value {
+    background-color: var(--hue);
+    border-radius: var(--radius-chip);
+    transition:
+      width 250ms linear,
+      background-color 400ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::-webkit-progress-value {
+      transition: none;
+    }
+  }
+}

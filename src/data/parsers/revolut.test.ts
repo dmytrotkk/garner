@@ -45,6 +45,7 @@ test('completed rows become rows with legs, the rest is counted by its state', (
     label: 'Current',
     unit: { fiat: 'EUR' },
     time: Date.UTC(2026, 0, 6, 6, 11, 59),
+    paidAt: Date.UTC(2026, 0, 5, 9, 12, 44),
     ref: 'row:20260106061159:EUR:-4.5:0',
     legs: [{ leg: 'amount', kind: 'transfer', amount: cents(-4.5) }],
     balance: cents(995.5),
@@ -67,12 +68,25 @@ test('a fee handed back is a transfer leg, never a positive fee', () => {
   ])
 })
 
-test('amounts are exact at 18 decimals and never pass through a float', () => {
+test('amounts are exact at 18 decimals and never pass through a float, and an unreadable start is no purchase time', () => {
   const dust =
     'Transfer,Vault,x,2026-01-06 10:00:00,Dust,0.000000000000000001,0.00,EUR,COMPLETED,9007199254740993.000000000000000001'
   const [row] = revolut.parse(doc([dust])).rows
   expect(row?.legs).toEqual([{ leg: 'amount', kind: 'transfer', amount: 1n }])
   expect(row?.balance).toBe(9007199254740993n * 10n ** 18n + 1n)
+  expect(row?.paidAt).toBeNull()
+})
+
+test('a start before 1970 or after the booking is no purchase time', () => {
+  const started = (cell: string) =>
+    revolut.parse(
+      doc([
+        `Card Payment,Current,${cell},2026-02-02 08:00:00,Radio,-5.00,0.00,EUR,COMPLETED,95.00`,
+      ]),
+    ).rows[0]?.paidAt
+  expect(started('2026-01-30 21:00:00')).toBe(Date.UTC(2026, 0, 30, 21))
+  for (const cell of ['', '0000-00-00 00:00:00', '1970-01-01 00:00:00', '2026-02-02 08:00:01'])
+    expect(started(cell)).toBeNull()
 })
 
 test('two windows of one account give the rows they share the same keys', () => {

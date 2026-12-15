@@ -5,7 +5,6 @@ import {
   FileImportIcon,
   Home03Icon,
   Money02Icon,
-  Refresh01Icon,
   Settings01Icon,
   Tag01Icon,
   TransactionHistoryIcon,
@@ -14,11 +13,14 @@ import {
   Wallet03Icon,
 } from '@hugeicons/core-free-icons'
 import { useNavigate, useParams } from '@tanstack/react-router'
+import { Repeat, RotateCw } from 'lucide-react'
 import type { CategoryRow, MerchantRow, RuleRow } from '../data/categories.ts'
 import type { Movement } from '../data/ledger.ts'
 import type { AccountView, InstitutionView, Position } from '../data/portfolio.ts'
 import type { ManualAccount } from '../data/schema.ts'
 import { currencies } from '../data/settings.ts'
+import type { UserWord } from '../data/streams.ts'
+import { payable } from '../data/subscriptions.ts'
 import type { LegKey } from '../data/transfers.ts'
 import type { Action, Command } from '../ui/command.ts'
 import { type SymbolName, symbols } from '../ui/symbols.ts'
@@ -26,14 +28,16 @@ import { root, useSettings, useSync } from './-data.ts'
 import { glyphOf } from './-institutions.tsx'
 import { ask, load, type Prompt } from './-layer.ts'
 import { Money } from './-money.tsx'
+import type { Line } from './-subscriptions.ts'
 
 export const pages = [
-  ['/', 'Home', Home03Icon, ['money flow', 'transfers', 'routes', 'confirm']],
+  ['/', 'Home', Home03Icon, ['money flow', 'transfers', 'confirm']],
   ['/crypto', 'Crypto', EthereumIcon, []],
   ['/fiat', 'Fiat', Money02Icon, []],
+  ['/subscriptions', 'Subscriptions', Repeat, ['recurring', 'bills']],
   ['/categories', 'Categories', Tag01Icon, ['merchants', 'rules']],
-  ['/movements', 'Movements', TransactionHistoryIcon, ['transactions']],
   ['/discovery', 'Discovery', DiscoverCircleIcon, ['on chain', 'wallets', 'history']],
+  ['/movements', 'Movements', TransactionHistoryIcon, ['transactions']],
   ['/settings', 'Settings', Settings01Icon, ['currency', 'privacy', 'connect']],
 ] as const
 
@@ -131,8 +135,18 @@ const transferCommands = (
       return [to(way), not]
     case 'proposed':
       return [to('Confirm transfer', transfer.with[0]?.with), not]
-    case 'paired':
-      return transfer.via === 'user' ? [undo('Unpair')] : [not]
+    case 'paired': {
+      const ends = [key.accountId, transfer.with.accountId] as const
+      const [from, to] = row.quantity < 0n ? ends : ends.toReversed()
+      const route = (label: 'Save route' | 'Forget route', symbol: SymbolName) =>
+        action('route', label, symbol, { kind: 'route', from, to, action: label })
+      const made = transfer.via === 'user'
+      return [
+        made ? undo('Unpair') : not,
+        ...(transfer.saved ? [route('Forget route', 'bookmark.slash')] : []),
+        ...(made && !transfer.saved ? [route('Save route', 'bookmark')] : []),
+      ]
+    }
     case 'external':
       return [to(way), undo('Undo')]
   }
@@ -166,12 +180,41 @@ export const movementCommands = (row: Movement) => {
               ]
             : []),
         ]),
+    ...(payable(row)
+      ? [action('recurring', 'Mark as recurring', 'repeat', { kind: 'recurring', movement, title })]
+      : []),
     action('note', note ? 'Edit note' : 'Add note', 'text.pad.header', {
       kind: 'note',
       movement,
       title,
       note,
     }),
+  ]
+}
+
+export const subscriptionCommands = (
+  { key, row: { accountId, ref }, party: { name }, subscription }: Line,
+  answer: (word: UserWord) => Promise<void>,
+) => {
+  const { period, proof, dated, life, cancelledOn } = subscription
+  const action = scoped({ id: key, name }, 'Actions')
+  const prompt = { movement: { accountId, ref }, title: name, period }
+  const confirm = () => answer({ source: 'user', billed: period, cancelledOn: null })
+  return [
+    ...(proof === 'ai' ? [action('confirm', 'Confirm', 'checkmark', confirm)] : []),
+    ...(dated
+      ? []
+      : [action('period', 'Change period', 'pencil', { kind: 'period', ...prompt, cancelledOn })]),
+    ...(proof !== 'ai' && (life.state === 'running' || life.state === 'late')
+      ? [
+          action('cancelled', 'Cancelled', 'calendar.badge.minus', {
+            kind: 'cancelled',
+            ...prompt,
+          }),
+        ]
+      : []),
+    ...(cancelledOn ? [action('resume', 'Not cancelled', 'arrow.uturn.backward', confirm)] : []),
+    action('once', 'Not recurring', 'xmark', () => answer({ source: 'user', billed: 'once' })),
   ]
 }
 
@@ -198,19 +241,6 @@ export const ruleCommands = (rule: RuleRow) => {
     action('remove', 'Remove', 'trash', { kind: 'remove-rule', rule }),
   ]
 }
-
-export const routeCommands = (
-  { from, to, saved }: { from: string; to: string; saved: boolean },
-  note: string,
-  run: () => Promise<void>,
-) => [
-  scoped({ id: `${from} ${to}`, name: note }, 'Actions')(
-    'route',
-    saved ? 'Forget route' : 'Save route',
-    saved ? 'bookmark.slash' : 'bookmark',
-    run,
-  ),
-]
 
 export function useCommands(): Command[] {
   const { institutions, holdings, currency, privacy } = root.useLoaderData()
@@ -257,7 +287,7 @@ export function useCommands(): Command[] {
       id: 'sync',
       group: 'Actions',
       label: 'Sync now',
-      icon: Refresh01Icon,
+      icon: RotateCw,
       run: sync,
     },
     {

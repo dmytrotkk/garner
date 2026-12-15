@@ -8,8 +8,9 @@ const hour = 3_600_000
 const week = 168 * hour
 const chunk = 5000
 
-export const unlisted =
-  'The coin list did not load from CoinGecko, which may be unreachable or limiting requests. Try again later.'
+export const unlisted = 'The coin list did not load from CoinGecko. Try again later.'
+
+const loads = new WeakMap<Db, Promise<void>>()
 
 export const due = (seenAt: number | null, failure: Settings['coinListFailure'], now: number) =>
   seenAt === null ||
@@ -27,7 +28,7 @@ async function store(db: Db, listed: Map<AssetId, Coin>, seenAt: number) {
   )
 }
 
-export async function tokens(db: Db, fetch: Fetch, now: number): Promise<Map<AssetId, Coin>> {
+async function load(db: Db, fetch: Fetch, now: number) {
   const [[age], { coinListFailure }] = await Promise.all([
     db.read(q.selectFrom('token').select((eb) => eb.fn.max('seenAt').as('seenAt'))),
     settings(db),
@@ -43,6 +44,12 @@ export async function tokens(db: Db, fetch: Fetch, now: number): Promise<Map<Ass
         )
       },
     )
+}
+
+export async function tokens(db: Db, fetch: Fetch, now: number): Promise<Map<AssetId, Coin>> {
+  const loading = loads.get(db) ?? load(db, fetch, now).finally(() => loads.delete(db))
+  loads.set(db, loading)
+  await loading
   const rows = await db.read(q.selectFrom('token').select(['id', 'coin', 'symbol', 'name', 'rank']))
   return new Map(rows.map(({ id, ...coin }) => [id, coin]))
 }

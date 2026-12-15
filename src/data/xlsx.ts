@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate'
+import { dayMs } from '../core/format.ts'
 
 const unreadable = () => new Error('The spreadsheet cannot be read.')
 const tag = (name: string) => `<(?:\\w+:)?${name}\\b`
@@ -24,7 +25,7 @@ const epoch = Date.UTC(1899, 11, 30)
 const column = (letters: string) =>
   [...letters].reduce((index, letter) => index * 26 + letter.charCodeAt(0) - 64, 0) - 1
 const day = (serial: number) => {
-  const date = new Date(epoch + Math.floor(serial) * 86_400_000)
+  const date = new Date(epoch + Math.floor(serial) * dayMs)
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()}`
 }

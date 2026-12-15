@@ -1,5 +1,5 @@
 import { EthereumIcon, Home03Icon, Settings01Icon } from '@hugeicons/core-free-icons'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Card } from '../ui/card.tsx'
 import type { IconSvgElement } from '../ui/icon.tsx'
 import { Icon } from '../ui/icon.tsx'
@@ -36,6 +36,20 @@ function Row({ icon, label, active }: { icon: IconSvgElement; label: string; act
   )
 }
 
+export function SidebarMock({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-80 w-52.25 select-none flex-col rounded-surface border border-line bg-sidebar p-2 font-medium text-dim text-nav **:data-icon:size-3.75">
+      <div className="h-11" />
+      <Row icon={Home03Icon} label="Home" active />
+      <Row icon={EthereumIcon} label="Crypto" />
+      <footer className="mt-auto flex flex-col gap-2 pt-3">
+        {children}
+        <Row icon={Settings01Icon} label="Settings" />
+      </footer>
+    </div>
+  )
+}
+
 export function KitUpdate() {
   const [state, setState] = useState<State>('available')
   const [progress, setProgress] = useState(0)
@@ -67,15 +81,9 @@ export function KitUpdate() {
         title="Sidebar card"
         description="A well above Settings with the app icon and one glass capsule. While it updates the capsule fills as a progress bar, then reads Restart. Its button runs the flow here."
       >
-        <div className="flex h-80 w-52.25 select-none flex-col rounded-surface border border-line bg-sidebar p-2 font-medium text-dim text-nav **:data-icon:size-3.75">
-          <div className="h-11" />
-          <Row icon={Home03Icon} label="Home" active />
-          <Row icon={EthereumIcon} label="Crypto" />
-          <footer className="mt-auto flex flex-col gap-2 pt-3">
-            <UpdateCard update={update} onAction={() => setState(next[state])} />
-            <Row icon={Settings01Icon} label="Settings" />
-          </footer>
-        </div>
+        <SidebarMock>
+          <UpdateCard update={update} onAction={() => setState(next[state])} />
+        </SidebarMock>
       </Card>
     </Section>
   )

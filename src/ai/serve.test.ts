@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test'
 import { migrated } from '../../host/fresh.ts'
+import { createInstitution, createManualAccount } from '../data/accounts.ts'
 import type { Frame, Relay } from '../data/host.ts'
 import { serve } from './serve.ts'
 import { server } from './server.ts'
@@ -57,6 +58,7 @@ async function open() {
     return result
   }
   return {
+    db,
     listener: (frame: Frame) => listener(frame),
     request,
     connect,
@@ -96,6 +98,15 @@ test('a client behind the relay initializes, lists tools, writes and reads a car
   const read = await request(1, 'resources/read', { uri })
   expect(read.result).toMatchObject({ contents: [{ uri, text: '<html>card</html>' }] })
   expect(replies.every(({ connection }) => connection === 1)).toBe(true)
+})
+
+test('a sync whose rates failed reports the reason and still reloads what it stored', async () => {
+  const { db, connect, request, changes } = await open()
+  await createManualAccount(db, (await createInstitution(db, 'Bank')).id, 'Cash')
+  await connect(1, {})
+  const synced = await request(1, 'tools/call', { name: 'sync', arguments: {} })
+  expect(synced.result).toMatchObject({ isError: true, content: [{ text: 'offline' }] })
+  expect(changes()).toBe(1)
 })
 
 test('a client without the card extension gets the numbers as text, per connection', async () => {

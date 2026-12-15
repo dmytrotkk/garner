@@ -71,7 +71,7 @@ async function build(pick: (id: string) => Command | undefined, router: Router) 
         'Cmd+]',
       ),
       item('Garner', reveal, 'Cmd+0'),
-      ...pages.slice(0, 4).map(([to, text]) => item(text, go(to))),
+      ...pages.slice(0, 5).map(([to, text]) => item(text, go(to))),
     ])
   const [app, files, edit, view, travel, windows, help] = await Promise.all([
     Submenu.new({

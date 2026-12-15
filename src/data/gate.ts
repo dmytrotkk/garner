@@ -33,7 +33,9 @@ export function gate(transport: Transport, clock = Date.now): Fetch {
   return async (provider, path, body) => {
     const held = pauses.get(provider)
     if (held && clock() < held.until) throw refused(provider, held, clock())
-    const reply = await transport(provider, path, body)
+    const reply = await transport(provider, path, body).catch(() => {
+      throw new Error(`Could not reach ${names[provider]}. Check your connection.`)
+    })
     if (reply.type === 'body') return reply.body
     const { status, retryAfter } = reply
     const reason =

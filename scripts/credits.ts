@@ -98,7 +98,9 @@ const document = [
   head('Data'),
   ...data,
   head('Open source'),
-  small('Brand marks belong to their owners, drawn from Simple Icons and Web3 Icons.'),
+  small(
+    'Brand marks belong to their owners, drawn from cryptocurrency-icons, Simple Icons and Web3 Icons.',
+  ),
   ...licenses,
   '}',
 ].join('')

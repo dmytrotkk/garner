@@ -4,6 +4,13 @@
   transition: transform 500ms var(--default-transition-timing-function);
 }
 
+@utility text-print {
+  color: light-dark(
+    oklch(from var(--hue) 0.34 calc(c * 0.5) h),
+    oklch(from var(--hue) 0.94 calc(c * 0.3) h)
+  );
+}
+
 @utility glare {
   background-image: radial-gradient(
     ellipse 80% 110% at calc(var(--x, 0.5) * 100%) calc(var(--y, 0.5) * 100%),
@@ -12,12 +19,6 @@
   );
 }
 
-@utility etched {
-  color: oklch(1 0 0);
-  opacity: 0.75;
-  mix-blend-mode: overlay;
-}
-
-@utility clip-surface {
-  clip-path: inset(0 round calc(var(--radius-surface) - 1px));
+@utility clip-* {
+  clip-path: inset(0 round calc(--value(--radius-*) - 1px));
 }

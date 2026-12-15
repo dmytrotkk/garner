@@ -1,5 +1,6 @@
-import { ArrowLeft01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { plural } from '../core/format.ts'
 import {
   cashflow,
   type Grain,
@@ -12,8 +13,6 @@ import {
   shift,
 } from '../data/cashflow.ts'
 import type { Movement } from '../data/ledger.ts'
-import { named } from '../data/query.ts'
-import { dayOf } from '../data/schema.ts'
 import type { Valuation } from '../data/spending.ts'
 import { Button } from '../ui/button.tsx'
 import type { Item } from '../ui/charts/frame.tsx'
@@ -25,6 +24,7 @@ import { Segmented } from '../ui/segmented.tsx'
 import { hues } from './-categories.tsx'
 import { root } from './-data.ts'
 import { Money, useCompact } from './-money.tsx'
+import { spanOf } from './-tile.tsx'
 
 type Props = { rows: readonly Movement[]; context: Valuation; scope: Scope; initial: Range }
 
@@ -33,12 +33,6 @@ const grains: readonly { value: Grain; label: string }[] = [
   { value: 'quarter', label: 'Quarter' },
   { value: 'year', label: 'Year' },
 ]
-
-export const spanned = ({ from, to }: Range) =>
-  named({
-    from: dayOf(Date.parse(`${from}-01`)),
-    to: dayOf(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5)), 0)),
-  })
 
 export function Period({ range, onChange }: { range: Range; onChange: (range: Range) => void }) {
   const now = monthAt(Date.now())
@@ -51,10 +45,10 @@ export function Period({ range, onChange }: { range: Range; onChange: (range: Ra
           aria-label="Previous period"
           onClick={() => onChange(shift(range, -1))}
         >
-          <Icon icon={ArrowLeft01Icon} />
+          <Icon icon={ChevronLeft} />
         </Button>
         <span className="min-w-28 text-center text-caption font-medium">
-          <Morph text={spanned(range)} />
+          <Morph text={spanOf(range.from, range.to)} />
         </span>
         <Button
           size="sm"
@@ -63,7 +57,7 @@ export function Period({ range, onChange }: { range: Range; onChange: (range: Ra
           disabled={range.to >= now}
           onClick={() => onChange(shift(range, 1))}
         >
-          <Icon icon={ArrowRight01Icon} />
+          <Icon icon={ChevronRight} />
         </Button>
       </div>
       <Segmented
@@ -158,12 +152,12 @@ export function Cashflow({ rows, context, scope, initial }: Props) {
             compact={compact}
           />
         ) : (
-          <p className="text-dim">No movements in {spanned(range)}.</p>
+          <p className="text-dim">No movements in {spanOf(range.from, range.to)}.</p>
         )}
       </div>
       {flow.unpriced > 0 && (
         <p className="text-caption text-dim">
-          {flow.unpriced} {flow.unpriced === 1 ? 'movement' : 'movements'} on days without a rate{' '}
+          {plural(flow.unpriced, 'movement')} on days without a rate{' '}
           {flow.unpriced === 1 ? 'is' : 'are'} left out.
         </p>
       )}

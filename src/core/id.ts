@@ -8,3 +8,5 @@ export function uuidv7(now = Date.now()): string {
   const hex = bytes.toHex()
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
+
+export const mintedAt = (id: string) => Number.parseInt(id.replace('-', '').slice(0, 12), 16)

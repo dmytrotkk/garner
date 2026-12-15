@@ -5,8 +5,7 @@ type Props = {
   title: string
   subtitle?: ReactNode
   head?: ReactNode
-  foot?: ReactNode
-  wide?: boolean
+  foot: ReactNode
   open: boolean
   onClose: () => void
   children: ReactNode
@@ -27,17 +26,22 @@ const measured = (name: string) => (node: HTMLDivElement | null) => {
   }
 }
 
-export function Dialog({ title, subtitle, head, foot, wide, open, onClose, children }: Props) {
+export const Veil = () => (
+  <Base.Backdrop className="fixed inset-0 bg-scrim backdrop-blur-veil transition data-ending-style:opacity-0 data-starting-style:opacity-0" />
+)
+
+export const drop =
+  'transition data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:-translate-y-2 motion-safe:data-starting-style:-translate-y-2'
+
+export function Dialog({ title, subtitle, head, foot, open, onClose, children }: Props) {
   return (
     <Base.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Base.Portal>
-        <Base.Backdrop className="fixed inset-0 bg-scrim transition data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Veil />
         <Base.Popup
-          className={`fixed inset-6 m-auto flex h-fit max-h-full w-full flex-col overflow-hidden rounded-sheet border border-ink/8 shadow-sheet transition data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:-translate-y-2 motion-safe:data-starting-style:-translate-y-2 ${wide ? 'max-w-192' : 'max-w-110'}`}
+          className={`fixed inset-6 m-auto flex h-fit max-h-full w-full max-w-110 flex-col overflow-hidden rounded-sheet border border-ink/8 shadow-sheet ${drop}`}
         >
-          <div
-            className={`${layer} top-(--head) ${foot ? 'bottom-(--foot)' : 'bottom-0 rounded-b-sheet'}`}
-          />
+          <div className={`${layer} top-(--head) bottom-(--foot)`} />
           <div
             ref={measured('--head')}
             className={`${layer} top-0 z-10 flex flex-col gap-3 rounded-t-sheet px-4 pt-4 pb-2`}
@@ -55,14 +59,12 @@ export function Dialog({ title, subtitle, head, foot, wide, open, onClose, child
           <div className="scrollbar-none relative max-h-160 min-h-0 overflow-y-auto px-4 pt-(--head) pb-(--foot)">
             <div className="flex flex-col gap-5 py-1">{children}</div>
           </div>
-          {foot && (
-            <div
-              ref={measured('--foot')}
-              className={`${layer} bottom-0 z-10 flex items-center justify-between gap-4 rounded-b-sheet px-4 pt-2 pb-4`}
-            >
-              {foot}
-            </div>
-          )}
+          <div
+            ref={measured('--foot')}
+            className={`${layer} bottom-0 z-10 flex items-center justify-between gap-4 rounded-b-sheet px-4 pt-2 pb-4`}
+          >
+            {foot}
+          </div>
         </Base.Popup>
       </Base.Portal>
     </Base.Root>

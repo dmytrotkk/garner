@@ -17,7 +17,7 @@ export type Known = { chain: number; address: Address; name: string } & (
   | { kind: 'token'; coin: string; symbol: string; decimals: number }
 )
 
-export type Listed = { id: CanonicalId; symbol: string; name: string; decimals: number }
+type Listed = { id: CanonicalId; symbol: string; name: string; decimals: number }
 
 export type Pool = 'v2' | 'v3' | 'curve'
 

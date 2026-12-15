@@ -10,6 +10,7 @@ export type Row = {
   label: string
   unit: Unit
   time: number
+  paidAt: number | null
   ref: string
   legs: readonly Leg[]
   balance: bigint | null

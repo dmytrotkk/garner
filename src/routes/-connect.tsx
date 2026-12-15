@@ -1,7 +1,73 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import type { Link } from '../data/host.ts'
+import { messageOf } from '../core/format.ts'
+import type { Handoff, handoffs, Link } from '../data/host.ts'
 import { Button } from '../ui/button.tsx'
+import type { Action } from '../ui/command.ts'
+import { Menu, menuUnder } from '../ui/menu.tsx'
+import { symbols } from '../ui/symbols.ts'
 import { root } from './-data.ts'
+
+export type Target = { app: Link['app']; name: string; link: (typeof handoffs)[number] }
+
+export const targets: readonly Target[] = [
+  { app: 'Claude Desktop', name: 'Claude', link: 'claude://claude.ai/new?q=' },
+  { app: 'Codex', name: 'ChatGPT', link: 'codex://new?prompt=' },
+  { app: 'Claude Code', name: 'Claude Code', link: 'claude-cli://open?q=' },
+]
+
+export const handoffTo = ({ link }: Target, prompt: string): Handoff =>
+  `${link}${encodeURIComponent(prompt)}`
+
+let linked: Promise<readonly Link[]> | undefined
+
+const connected = (links: readonly Link[]) =>
+  targets.filter(({ app }) => links.some((link) => link.app === app && link.state === 'connected'))
+
+export function useTargets(wanted: boolean) {
+  const { links } = root.useRouteContext()
+  const [found, setFound] = useState<readonly Target[]>([])
+  useEffect(() => {
+    if (!wanted) return
+    let live = true
+    linked ??= links(false).catch(() => [])
+    linked.then((all) => {
+      if (live) setFound(connected(all))
+    })
+    return () => {
+      live = false
+    }
+  }, [links, wanted])
+  return found
+}
+
+type OpenProps = { targets: readonly Target[]; onOpen: (target: Target) => void }
+
+export function OpenIn({ targets: shown, onOpen }: OpenProps) {
+  const [only] = shown
+  if (only && shown.length === 1)
+    return (
+      <Button variant="secondary" size="sm" onClick={() => onOpen(only)}>
+        Open in {only.name}
+      </Button>
+    )
+  const items = shown.map(
+    (target): Action => ({
+      id: `open in ${target.app}`,
+      group: 'Open in',
+      label: target.name,
+      icon: symbols['arrow.up.forward.app'],
+      symbol: 'arrow.up.forward.app',
+      run: () => onOpen(target),
+    }),
+  )
+  const native = menuUnder(items)
+  const trigger = (
+    <Button variant="secondary" size="sm" menu {...(native && { onClick: native })}>
+      Open in
+    </Button>
+  )
+  return native ? trigger : <Menu items={items} trigger={trigger} />
+}
 
 type Apps =
   | { status: 'checking' | 'installing' | 'none' | 'connected' | 'missing' | 'confirm' }
@@ -36,9 +102,11 @@ export function Connect() {
   const run = async (connect: boolean) => {
     setApps({ status: connect ? 'installing' : 'checking' })
     try {
-      setApps(fromLinks(await links(connect)))
+      const found = await links(connect)
+      linked = Promise.resolve(found)
+      setApps(fromLinks(found))
     } catch (error) {
-      setApps({ status: 'failed', reason: error instanceof Error ? error.message : String(error) })
+      setApps({ status: 'failed', reason: messageOf(error) })
     }
   }
 

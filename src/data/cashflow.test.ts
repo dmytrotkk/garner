@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { parseUnits } from 'viem'
 import { account, coin, institution, migrated, moved } from '../../host/fresh.ts'
-import { cashflow, grainOf, latest, period, shift, trailing, within } from './cashflow.ts'
+import { cashflow, grainOf, latest, period, shift, within } from './cashflow.ts'
 import { categories, setRule } from './categories.ts'
 import { movements } from './ledger.ts'
 import { createMerchant, identify, merchantKinds } from './merchants.ts'
@@ -109,33 +109,29 @@ test('the account view: sources left, sinks right, other own accounts as leaves,
   })
 })
 
-test('the home view folds accounts into institutions, skips moves inside one, keeps a saver as a sink', async () => {
-  const { db, ids, rows: inserted } = await sketch()
+test('the institution view folds its accounts, skips moves inside it, its sinks add up to spent', async () => {
+  const { db, ids, merchant } = await sketch()
   const rows = await movements(db, { all: true })
   const context = await valuation(db, rows)
-  const all = cashflow(rows, october, { kind: 'all' }, owners, context)
-  expect(all.edges).toContainEqual(edge('institution:i1', 'institution:i2', 1500))
-  expect(all.edges).toContainEqual(edge('institution:i1', 'out:none', 100))
-  expect(all.edges).toContainEqual(edge('institution:i2', `out:category:${ids.groceries}`, 50))
-  expect(all.edges).toContainEqual(edge('institution:i1', 'out:kept', 1580))
-  expect(all.edges).toContainEqual(edge('institution:i2', 'out:kept', 1450))
-  expect(all.edges.some(({ to }) => to === 'out:account:pocket')).toBe(false)
+  const view = (institutionId: string) =>
+    cashflow(rows, october, { kind: 'institution', institutionId }, owners, context)
+  expect(view('i1').edges).toEqual(
+    sorted([
+      edge(`in:category:${ids.salary}`, 'institution:i1', 3200),
+      edge(`in:merchant:${merchant.id}`, 'institution:i1', 500),
+      edge('institution:i1', 'out:institution:i2', 1500),
+      edge('institution:i1', `out:category:${ids.entertainment}`, 120),
+      edge('institution:i1', `out:category:${ids.groceries}`, 400),
+      edge('institution:i1', 'out:none', 100),
+      edge('institution:i1', 'out:kept', 1580),
+    ]),
+  )
   const spent = (await months(db, rows)).totals['2026-10']?.spent
-  const sinks = all.edges
+  const sinks = [view('i1'), view('i2')]
+    .flatMap(({ edges }) => edges)
     .filter(({ to }) => to.startsWith('out:category:') || to === 'out:none')
     .reduce((sum, { value }) => sum + value, 0)
   expect(sinks).toBe(spent ?? -1)
-
-  await db.write(q.deleteFrom('entry').where('ref', '=', inserted.actShop.ref))
-  const saver = cashflow(
-    await movements(db, { all: true }),
-    october,
-    { kind: 'all' },
-    owners,
-    context,
-  )
-  expect(saver.edges.filter(({ from }) => from === 'institution:i2')).toEqual([])
-  expect(saver.edges).toContainEqual(edge('institution:i1', 'institution:i2', 1500))
 })
 
 test('the institution view and the range', async () => {
@@ -164,7 +160,13 @@ test('the institution view and the range', async () => {
     ]),
   )
   expect(
-    cashflow(rows, { from: '2026-08', to: '2026-08' }, { kind: 'all' }, owners, context),
+    cashflow(
+      rows,
+      { from: '2026-08', to: '2026-08' },
+      { kind: 'institution', institutionId: 'i1' },
+      owners,
+      context,
+    ),
   ).toEqual({
     nodes: [],
     edges: [],
@@ -172,7 +174,7 @@ test('the institution view and the range', async () => {
   })
 })
 
-test('two-way transfers net, fees and shortfalls go to no category, unpriced rows are counted', async () => {
+test('both ways of a transfer show, fees and shortfalls go to no category, unpriced rows are counted', async () => {
   const db = await migrated()
   const out = entry('a', '2026-03-02', '-101', 'Send')
   const fee = {
@@ -201,17 +203,8 @@ test('two-way transfers net, fees and shortfalls go to no category, unpriced row
     ['b', 'y'],
   ])
   const march = { from: '2026-03', to: '2026-03' } as const
-  const all = cashflow(rows, march, { kind: 'all' }, pairs, context)
-  expect(all.unpriced).toBe(1)
-  expect(all.edges).toEqual(
-    sorted([
-      edge('institution:x', 'out:none', 2),
-      edge('institution:y', 'institution:x', 200),
-      edge('in:balance', 'institution:y', 200),
-      edge('institution:x', 'out:kept', 198),
-    ]),
-  )
   const a = cashflow(rows, march, { kind: 'account', accountId: 'a' }, pairs, context)
+  expect(a.unpriced).toBe(1)
   expect(a.edges).toEqual(
     sorted([
       edge('account:a', 'out:account:b', 100),
@@ -292,8 +285,6 @@ test('periods are calendar months, quarters and years, stepped by their length',
   expect(period('quarter', '2026-03')).toEqual({ from: '2026-01', to: '2026-03' })
   expect(period('quarter', '2026-10')).toEqual({ from: '2026-10', to: '2026-12' })
   expect(period('year', '2026-10')).toEqual({ from: '2026-01', to: '2026-12' })
-  expect(trailing(3, '2026-10')).toEqual({ from: '2026-08', to: '2026-10' })
-  expect(trailing(3, '2026-01')).toEqual({ from: '2025-11', to: '2026-01' })
   expect(shift({ from: '2026-08', to: '2026-10' }, 1)).toEqual({ from: '2026-11', to: '2027-01' })
   expect(shift({ from: '2026-01', to: '2026-12' }, -1)).toEqual({ from: '2025-01', to: '2025-12' })
   expect(grainOf({ from: '2026-10', to: '2026-12' })).toBe('quarter')

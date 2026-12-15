@@ -9,7 +9,7 @@ import { known } from './known.ts'
 import { evidence, placed, read, roles, tags } from './roles.ts'
 import { type AssetId, type DeploymentId, q } from './schema.ts'
 import { settings } from './settings.ts'
-import { type Coin, needs, quotes, valuer } from './values.ts'
+import { type Coin, coinOf, needs, quotes, valuer } from './values.ts'
 
 export async function reading(db: Db, registry = known) {
   const [accounts, tagged, seen, loaded, all, { currency }] = await Promise.all([
@@ -50,13 +50,7 @@ export async function reading(db: Db, registry = known) {
   )
   const coins = new Map<DeploymentId, Coin>([
     ...registry.tokens,
-    ...listing.map(
-      ({ id, coin, symbol, name }) =>
-        [
-          id as DeploymentId,
-          { id: `coingecko:${coin}`, symbol: symbol.toUpperCase(), name },
-        ] as const,
-    ),
+    ...listing.map((row) => [row.id as DeploymentId, coinOf(row)] as const),
   ])
   const decimals = new Map<DeploymentId, number>([
     ...seen.flatMap(({ hits }) => hits.map((hit) => [hit.assetId, hit.decimals] as const)),

@@ -132,12 +132,13 @@ export type Movement = {
   accountId: string
   ref: string
   time: number
+  paidAt: number | null
   memo: string | null
   assetId: AssetId
   quantity: bigint
   note: string | null
 } & (
-  | { kind: 'trade' }
+  | { kind: 'trade'; fee: bigint }
   | {
       kind: 'transfer'
       key: LegKey
@@ -155,12 +156,27 @@ export type Movement = {
     }
 )
 
+export const paired = (row: Movement) => row.kind === 'transfer' && row.transfer.state === 'paired'
+
+export const uncategorized = (row: Movement) =>
+  row.kind !== 'trade' && !('categoryId' in row.assignment) && !paired(row)
+
 export async function movements(db: Db, scope: Scope) {
   const [legs, choices, notes, rulings, identities, moves, decided, routed] = await Promise.all([
     db.read(
       q
         .selectFrom('entry')
-        .select(['accountId', 'ref', 'leg', 'time', 'kind', 'memo', 'assetId', 'quantity'])
+        .select([
+          'accountId',
+          'ref',
+          'leg',
+          'time',
+          'paidAt',
+          'kind',
+          'memo',
+          'assetId',
+          'quantity',
+        ])
         .$call((query) =>
           'accountId' in scope
             ? query.where('accountId', '=', scope.accountId)
@@ -232,7 +248,11 @@ export async function movements(db: Db, scope: Scope) {
         quantity: group.reduce((sum, leg) => sum + BigInt(leg.quantity), 0n),
         note: noted.get(key) ?? null,
       }
-      if (kind === 'trade' || swaps.has(key)) return [{ ...moved, kind: 'trade' }]
+      const fee = group.reduce(
+        (sum, leg) => (leg.kind === 'fee' ? sum + BigInt(leg.quantity) : sum),
+        0n,
+      )
+      if (kind === 'trade' || swaps.has(key)) return [{ ...moved, kind: 'trade', fee }]
       const party = partyOf(main.memo)
       const filed = {
         party,
@@ -247,10 +267,7 @@ export async function movements(db: Db, scope: Scope) {
           ...filed,
           kind,
           key: legged,
-          fee: group.reduce(
-            (sum, leg) => (leg.kind === 'fee' ? sum + BigInt(leg.quantity) : sum),
-            0n,
-          ),
+          fee,
           transfer: transfers.get(legKey(legged)) ?? { state: 'unmatched' },
         },
       ]

@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { messageOf } from '../core/format.ts'
 import { Button } from './button.tsx'
 import { Dialog } from './dialog.tsx'
 import { Field } from './field.tsx'
@@ -11,13 +12,22 @@ const idle: Form = { status: 'idle' }
 type FormDialogProps = {
   title: string
   action: string
+  destructive?: boolean
   open: boolean
   onClose: () => void
   onSubmit: (form: FormData) => Promise<void>
   children: (error: string | undefined) => ReactNode
 }
 
-export function FormDialog({ title, action, open, onClose, onSubmit, children }: FormDialogProps) {
+export function FormDialog({
+  title,
+  action,
+  destructive = false,
+  open,
+  onClose,
+  onSubmit,
+  children,
+}: FormDialogProps) {
   const id = useId()
   const [form, setForm] = useState(idle)
   const pending = form.status === 'pending'
@@ -34,7 +44,7 @@ export function FormDialog({ title, action, open, onClose, onSubmit, children }:
     } catch (error) {
       return setForm({
         status: 'failed',
-        error: error instanceof Error ? error.message : String(error),
+        error: messageOf(error),
       })
     }
     close()
@@ -47,10 +57,15 @@ export function FormDialog({ title, action, open, onClose, onSubmit, children }:
       onClose={() => !pending && close()}
       foot={
         <div className="ml-auto flex gap-2">
-          <Button variant="ghost" disabled={pending} onClick={close}>
+          <Button variant="ghost" shortcut="escape" disabled={pending} onClick={close}>
             Cancel
           </Button>
-          <Button type="submit" form={id} disabled={pending}>
+          <Button
+            type="submit"
+            form={id}
+            shortcut={destructive ? 'delete' : 'return'}
+            disabled={pending}
+          >
             {action}
           </Button>
         </div>
@@ -65,16 +80,15 @@ export function FormDialog({ title, action, open, onClose, onSubmit, children }:
 
 type NameDialogProps = Pick<FormDialogProps, 'title' | 'action' | 'open' | 'onClose'> & {
   initial?: string
-  placeholder: string
   onSubmit: (name: string) => Promise<void>
 }
 
-export function NameDialog({ initial, placeholder, onSubmit, ...dialog }: NameDialogProps) {
+export function NameDialog({ initial, onSubmit, ...dialog }: NameDialogProps) {
   return (
     <FormDialog {...dialog} onSubmit={(form) => onSubmit(String(form.get('name')))}>
       {(error) => (
         <Field label="Name" error={error}>
-          <Input name="name" defaultValue={initial} placeholder={placeholder} autoComplete="off" />
+          <Input name="name" defaultValue={initial} placeholder="Ledger" autoComplete="off" />
         </Field>
       )}
     </FormDialog>

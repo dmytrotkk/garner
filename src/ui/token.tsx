@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Column, Label } from './grid.tsx'
 
-const sizes = { md: { box: 'size-5', inset: 2 }, lg: { box: 'size-7', inset: 3 } }
+const sizes = {
+  sm: { box: 'size-3.5', inset: 1 },
+  md: { box: 'size-5', inset: 2 },
+  lg: { box: 'size-7', inset: 3 },
+  xl: { box: 'size-8', inset: 3 },
+}
 
 type Source = (id: string) => Promise<string | null>
 
@@ -71,17 +76,22 @@ function paint(canvas: HTMLCanvasElement, image: HTMLImageElement, inset: number
 
 type Props = { id: string; symbol: string; size?: keyof typeof sizes }
 
-const flags = import.meta.glob<string>('./flags/*.svg', {
+const art = import.meta.glob<string>(['./flags/*.svg', './coins/*.svg'], {
   eager: true,
   query: '?url',
   import: 'default',
 })
 
+const bundled = (id: string) =>
+  id.startsWith('fiat:')
+    ? art[`./flags/${id.slice(5).toLowerCase()}.svg`]
+    : art[`./coins/${id.slice('coingecko:'.length)}.svg`]
+
 export function TokenIcon({ id, symbol, size = 'md' }: Props) {
   const [missing, setMissing] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const { box, inset } = sizes[size]
-  const flag = id.startsWith('fiat:') && flags[`./flags/${id.slice(5).toLowerCase()}.svg`]
+  const logo = bundled(id)
 
   useEffect(() => {
     const target = canvas.current
@@ -96,8 +106,8 @@ export function TokenIcon({ id, symbol, size = 'md' }: Props) {
     <span
       className={`${box} flex shrink-0 items-center justify-center overflow-hidden rounded-control bg-fill font-medium text-caption text-dim`}
     >
-      {flag ? (
-        <img src={flag} alt="" className="size-full" />
+      {logo ? (
+        <img src={logo} alt="" className="size-full" />
       ) : missing ? (
         symbol.slice(0, 1)
       ) : (

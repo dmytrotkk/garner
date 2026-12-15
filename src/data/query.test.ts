@@ -79,6 +79,14 @@ const readings: Record<string, string> = {
   received: 'Received',
   uncategorised: 'Uncategorized',
   'spent received': 'Spent and received',
+  fees: 'Fees',
+  'fees over 5 last month': 'Fees over 5 in September 2026',
+  'how much did i spend on fees': 'Fees',
+  'exchange fees revolut': 'Exchange fees matching "revolut"',
+  'bank charges 2026': 'Bank charges in 2026',
+  'card fee': 'Movements matching "card fee"',
+  '"bank fees"': 'Movements matching "bank fees"',
+  constructor: 'Movements matching "constructor"',
   'spent 50': 'Spent 50',
   'uncategorized over 100': 'Uncategorized over 100',
   'spent groceries last month': 'Spent matching "groceries" in September 2026',
@@ -107,6 +115,8 @@ test('the words row quotes every one-word facet and never splits a longer one', 
   expect(literal('march', today)).toBe('"march"')
   expect(literal('may lee', today)).toBe('"may" lee')
   expect(literal('q3 2025', today)).toBeUndefined()
+  expect(literal('fees', today)).toBe('"fees"')
+  expect(literal('transfer fees', today)).toBeUndefined()
   expect(literal('pingo doce', today)).toBeUndefined()
   expect(read(literal('21345 678 123', today) ?? '')).toBe('Movements matching "21345 678 123"')
 })
@@ -134,6 +144,7 @@ const row = (
   accountId: 'a',
   ref: 'r',
   time,
+  paidAt: null,
   memo: 'x',
   assetId: 'fiat:EUR',
   quantity: parseUnits(amount, 18),
@@ -161,6 +172,7 @@ test('the flags count rows as the month headers do', () => {
     with: key,
     sent: 1n,
     received: 1n,
+    saved: false,
   })
   const pocket = row('-50', ruled('savings'))
   const refund = row('12', ruled('groceries'))
@@ -174,17 +186,49 @@ test('the flags count rows as the month headers do', () => {
     assignment: open,
     identity: { state: 'open' },
   }
-  const trade: Movement = { ...unknown, kind: 'trade' }
+  const trade: Movement = { ...unknown, kind: 'trade', fee: 0n }
   const flags = (moved: Movement) =>
     ['spent', 'received', 'uncategorized'].filter((flag) => passes(flag, moved))
-  expect(flags(paired)).toEqual(['uncategorized'])
+  expect(flags(paired)).toEqual([])
   expect(flags(pocket)).toEqual([])
   expect(flags(refund)).toEqual(['spent', 'received'])
   expect(flags(shop)).toEqual(['spent'])
   expect(flags(salary)).toEqual(['received'])
   expect(flags(unknown)).toEqual(['spent', 'uncategorized'])
+  expect(flags(row('-7', { state: 'unsure', party: 'x' }))).toEqual(['spent', 'uncategorized'])
   expect(flags(fee)).toEqual(['spent', 'uncategorized'])
   expect(flags(trade)).toEqual([])
+})
+
+test('a fee flag takes the movements that carry a fee of its kind, amounts compare the fee', () => {
+  const card: Movement = {
+    ...row('-2'),
+    kind: 'fee',
+    party: 'x',
+    assignment: open,
+    identity: { state: 'open' },
+  }
+  const wire = { ...row('-80.5'), fee: parseUnits('-0.5', 18) }
+  const short = row('-50', open, undefined, {
+    state: 'paired',
+    via: 'twin',
+    with: key,
+    sent: parseUnits('50', 18),
+    received: parseUnits('49', 18),
+    saved: false,
+  })
+  const swap: Movement = { ...row('-300'), kind: 'trade', fee: parseUnits('-3', 18) }
+  const all = { card, wire, short, swap, plain: row('-9') }
+  const taken = (input: string) =>
+    Object.entries(all).flatMap(([name, moved]) => (passes(input, moved) ? [name] : []))
+  expect(taken('fees')).toEqual(['card', 'wire', 'short', 'swap'])
+  expect(taken('bank charges')).toEqual(['card'])
+  expect(taken('payment fees')).toEqual(['wire'])
+  expect(taken('transfer fees')).toEqual(['short'])
+  expect(taken('exchange fees')).toEqual(['swap'])
+  expect(taken('spent on fees')).toEqual(['card', 'wire', 'short', 'swap'])
+  expect(taken('fees over 1')).toEqual(['card', 'swap'])
+  expect(taken('over 60')).toEqual(['wire', 'swap'])
 })
 
 test('periods hold whole UTC days at both edges, amounts compare the size at their precision', () => {

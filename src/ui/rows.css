@@ -1,0 +1,8 @@
+@utility rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+
+  &:has([data-chart]) {
+    grid-template-columns: auto minmax(112px, 1fr) minmax(0, 160px) minmax(104px, auto);
+  }
+}

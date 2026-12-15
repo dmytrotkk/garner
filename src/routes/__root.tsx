@@ -10,6 +10,7 @@ import { merchants } from '../data/merchants.ts'
 import { portfolio } from '../data/portfolio.ts'
 import { display, settings } from '../data/settings.ts'
 import { valuation } from '../data/spending.ts'
+import { words } from '../data/subscriptions.ts'
 import { Button } from '../ui/button.tsx'
 import { Drop } from '../ui/drop.tsx'
 import { Icon } from '../ui/icon.tsx'
@@ -25,9 +26,10 @@ import { observe } from './-notice.ts'
 import { Prompts } from './-prompts.tsx'
 import { Pending } from './-screens.tsx'
 import { useFind } from './-search.tsx'
+import { SyncStatus } from './-sync.tsx'
 import { Bar, Toolbar, useSidebar } from './-window.tsx'
 
-type Context = Pick<Host, 'links' | 'address'> & {
+type Context = Pick<Host, 'links' | 'address' | 'handoff'> & {
   db: Db
   desktop: boolean
   fetch: Fetch
@@ -35,17 +37,18 @@ type Context = Pick<Host, 'links' | 'address'> & {
 
 export const Route = createRootRouteWithContext<Context>()({
   loader: async ({ context: { db } }) => {
-    const [overview, stored, sorted, businesses, rows] = await Promise.all([
+    const [overview, stored, sorted, businesses, rows, said] = await Promise.all([
       portfolio(db),
       settings(db),
       categories(db),
       merchants(db),
       movements(db, { all: true }),
+      words(db),
     ])
     const { movements: open, alike } = pending(rows)
-    const proposed = proposals(rows).length
+    const proposed = proposals(rows)
     observe('categorize', open)
-    observe('transfers', proposed)
+    observe('transfers', proposed.length)
     const [context, shown] = await Promise.all([valuation(db, rows), display(db, stored.currency)])
     return {
       ...overview,
@@ -59,6 +62,7 @@ export const Route = createRootRouteWithContext<Context>()({
       ),
       merchants: businesses,
       rows,
+      words: said,
       context,
       pending: open,
       proposed,
@@ -121,13 +125,18 @@ function Shell() {
       <Toolbar desktop={desktop} />
       <Sidebar
         collapsed={!shown}
-        footer={<SidebarLink link={{ to: '/settings' }} icon={Settings01Icon} label="Settings" />}
+        footer={
+          <>
+            <SyncStatus />
+            <SidebarLink link={{ to: '/settings' }} icon={Settings01Icon} label="Settings" />
+          </>
+        }
       >
         {entry !== undefined ? (
           <KitNav />
         ) : (
           <>
-            {pages.slice(0, 4).map(([to, label, icon]) => (
+            {pages.slice(0, 6).map(([to, label, icon]) => (
               <SidebarLink
                 key={to}
                 link={{ to }}

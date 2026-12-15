@@ -12,37 +12,30 @@ import {
   starts,
   tokens,
 } from '../core/search.ts'
-import type { Movement } from '../data/ledger.ts'
-import { type Flag, holds, literal, parse, type Query, reading } from '../data/query.ts'
+import { type Movement, paired } from '../data/ledger.ts'
+import { charging, type Flag, holds, literal, parse, type Query, reading } from '../data/query.ts'
 import type { Day } from '../data/schema.ts'
-import { internal, valuer } from '../data/spending.ts'
+import { filed, internal, monthlyFees, valuer } from '../data/spending.ts'
 import { peer } from '../data/transfers.ts'
 import type { Command } from '../ui/command.ts'
 import type { Route } from './__root.tsx'
 import { hues, icons, kindIcons, kindLabel, typeGroups } from './-categories.tsx'
 import { root } from './-data.ts'
 import { code, Money, sum } from './-money.tsx'
-import { kinds, tileOf } from './-movements.tsx'
+import { kinds, linked, tileOf } from './-movements.tsx'
 
 type Data = Pick<
   (typeof Route)['types']['loaderData'],
   'rows' | 'context' | 'institutions' | 'holdings' | 'merchants' | 'byCategory'
 >
 type Built = { index: Index; worth: Float64Array }
-export type Total = { label: 'Spent' | 'Received' | 'Net'; amount: number }
-export type Found = { rows: Movement[]; typo: boolean; total: Total }
-
-type Merchants = ReadonlyMap<string, Data['merchants'][number]>
-
-const merchantOf = (merchants: Merchants, row: Movement) =>
-  row.kind !== 'trade' && row.identity.state === 'linked'
-    ? merchants.get(row.identity.merchantId)
-    : undefined
-
-const categoryOf = (data: Data, row: Movement) =>
-  row.kind !== 'trade' && 'categoryId' in row.assignment
-    ? data.byCategory.get(row.assignment.categoryId)
-    : undefined
+type Total = { label: 'Spent' | 'Received' | 'Net' | 'Fees'; amount: number }
+type Found = {
+  rows: Movement[]
+  typo: boolean
+  total: Total
+  fees?: Record<string, number>
+}
 
 export const today = () => local(Date.now()) as Day
 
@@ -59,13 +52,13 @@ function built(data: Data) {
   const symbols = new Map<string, string>(data.holdings.map(({ id, symbol }) => [id, symbol]))
   const merchants = new Map(data.merchants.map((merchant) => [merchant.id, merchant]))
   const textOf = (row: Movement) => {
-    const category = categoryOf(data, row)
+    const category = data.byCategory.get(filed(row))
     const type = internal(row, category?.type) ? 'transfer' : category?.type
     const other = row.kind === 'transfer' ? peer(row.transfer) : undefined
     return [
       row.memo,
       row.note,
-      merchantOf(merchants, row)?.name,
+      merchants.get(linked(row))?.name,
       category?.name,
       type && typeGroups[type],
       ...(places.get(row.accountId) ?? []),
@@ -80,15 +73,13 @@ function built(data: Data) {
   const made = {
     index: index(data.rows.map((row) => [textOf(row)])),
     worth: Float64Array.from(
-      data.rows,
+      data.rows.toReversed(),
       ({ assetId, time, quantity }) => value(assetId, time)(quantity) ?? 0,
-    ),
+    ).reverse(),
   }
   cache.set(data.rows, made)
   return made
 }
-
-const paired = (row: Movement) => row.kind === 'transfer' && row.transfer.state === 'paired'
 
 export function matching(
   data: Data,
@@ -99,7 +90,7 @@ export function matching(
   const found = [...new Set(query.words.flatMap(tokens))].map((term) =>
     hits(words, term, !known(term)),
   )
-  const test = holds(query.facets, (row) => categoryOf(data, row)?.type)
+  const test = holds(query.facets, (row) => data.byCategory.get(filed(row))?.type)
   const flagged = (flag: Flag) =>
     query.facets.some((facet) => facet.kind === 'flag' && facet.flag === flag)
   const label = flagged('spent') ? 'Spent' : flagged('received') ? 'Received' : 'Net'
@@ -112,7 +103,11 @@ export function matching(
     const value = worth[at] ?? 0
     amount += label === 'Spent' ? -value : label === 'Net' && paired(row) ? 0 : value
   })
-  return { rows, typo: found.some(({ typo }) => typo), total: { label, amount } }
+  const typo = found.some((each) => each.typo)
+  if (!charging(query.facets)) return { rows, typo, total: { label, amount } }
+  const fees = monthlyFees(rows, data.context)
+  const sum = Object.values(fees).reduce((all, fee) => all + fee, 0)
+  return { rows, typo, total: { label: 'Fees', amount: sum }, fees }
 }
 
 export function useFind(commands: readonly Command[]) {
@@ -176,13 +171,13 @@ export function useFind(commands: readonly Command[]) {
         summary('movements', input, query, found),
         ...(other && quoted && also?.rows.length ? [summary('words', other, quoted, also)] : []),
         ...found.rows.slice(0, 3).map((row) => {
-          const merchant = merchantOf(merchants, row)
+          const merchant = merchants.get(linked(row))
           return {
             id: `${row.accountId} ${row.ref} ${row.assetId}`,
             group: 'Movements',
             label: merchant?.name ?? row.memo ?? kinds[row.kind],
             note: `${day(row.time)} · ${data.accounts.get(row.accountId)?.name ?? ''}`,
-            icon: { tile: tileOf(merchant, categoryOf(data, row)) },
+            icon: { tile: tileOf(merchant, data.byCategory.get(filed(row))) },
             aside: sum(row.assetId, row.quantity),
             run: open(input),
           }

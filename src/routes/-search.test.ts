@@ -91,6 +91,18 @@ test('newest first, a narrower query keeps the survivors in order, and Net leave
   expect(matching(all, parse('pocket', day)).total.amount).toBe(0)
 })
 
+test('a total values each movement at the rate of its own day', async () => {
+  const { db, rows, ...all } = await data()
+  const rate = (day: Day, usd: number) => ({ assetId: 'fiat:EUR' as const, day, usd })
+  await db.write(
+    q.insertInto('price').values([rate('2026-03-01', 1.25), rate('2026-03-05', 1.5)]),
+    setSetting('currency', 'USD'),
+  )
+  const context = await valuation(db, rows)
+  const found = matching({ ...all, rows: [...rows], context }, parse('shop', day))
+  expect(found.total).toEqual({ label: 'Net', amount: -50 })
+})
+
 test('a word that starts nothing reaches a movement by a typo, unless another index knows it', async () => {
   const all = await data()
   const found = matching(all, parse('centrl', day))

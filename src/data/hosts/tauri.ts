@@ -24,6 +24,7 @@ export const tauri: Host & Relay & { menu: Menu } = {
   },
   links: (connect) => call('links', { connect }),
   address: () => call('address'),
+  handoff: (url) => call('handoff', { url }),
   clients: (listener) => {
     const channel = new Channel<Frame>()
     channel.onmessage = listener

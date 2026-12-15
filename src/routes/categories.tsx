@@ -19,6 +19,14 @@ export const Route = createFileRoute('/categories')({
 
 const used = { id: 'movements', desc: true }
 
+const counted: Column<{ movements: number }> = {
+  id: 'movements',
+  header: 'Movements',
+  cell: ({ movements }) => quantity(movements),
+  sort: ({ movements }) => movements,
+  end: true,
+}
+
 const kinds: readonly Column<CategoryRow>[] = [
   {
     id: 'category',
@@ -33,13 +41,7 @@ const kinds: readonly Column<CategoryRow>[] = [
     width: 'fill',
   },
   { id: 'type', header: 'Type', cell: ({ type }) => typeLabels[type], sort: ({ type }) => type },
-  {
-    id: 'movements',
-    header: 'Movements',
-    cell: ({ movements }) => quantity(movements),
-    sort: ({ movements }) => movements,
-    end: true,
-  },
+  counted,
 ]
 
 const ruleColumns: readonly Column<RuleRow>[] = [
@@ -56,13 +58,7 @@ const ruleColumns: readonly Column<RuleRow>[] = [
     cell: (row) => <Assigned assignment={ruled(row.party, row)} />,
     width: 'lg',
   },
-  {
-    id: 'movements',
-    header: 'Movements',
-    cell: ({ movements }) => quantity(movements),
-    sort: ({ movements }) => movements,
-    end: true,
-  },
+  counted,
   {
     id: 'by',
     header: 'By',
@@ -95,13 +91,7 @@ const merchantColumns = (categories: readonly CategoryRow[]): readonly Column<Me
     sort: ({ parties }) => parties,
     end: true,
   },
-  {
-    id: 'movements',
-    header: 'Movements',
-    cell: ({ movements }) => quantity(movements),
-    sort: ({ movements }) => movements,
-    end: true,
-  },
+  counted,
   {
     id: 'by',
     header: 'By',

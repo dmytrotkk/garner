@@ -1,3 +1,4 @@
+import { dayMs } from '../core/format.ts'
 import type { Db } from './db.ts'
 import { usdPerDay } from './frankfurter.ts'
 import { closings, prices, walk } from './history.ts'
@@ -5,6 +6,7 @@ import type { Fetch } from './host.ts'
 import { chart } from './llama.ts'
 import { type CanonicalId, type Day, dayOf, type Price } from './schema.ts'
 
+const year = 365
 const span = 500
 const lanes = 5
 const unfilled = new WeakMap<Db, Set<string>>()
@@ -30,11 +32,17 @@ export async function backfill(
   const stored = await db.read(prices([...rated, ...rows.map(({ canonical }) => canonical)]))
   const moved = Map.groupBy(rows, ({ day }) => day)
   const done = new Set([...asked, ...stored.map(({ assetId, day }) => `${assetId} ${day}`)])
+  const latest = new Map(rows.map((row) => [`${row.accountId} ${row.assetId}`, row]))
+  const coins = [...latest.values()].flatMap(({ canonical, units }) =>
+    units && canonical.startsWith('coingecko:') ? canonical : [],
+  )
+  const since = dayOf(now - year * dayMs)
   const gaps = Map.groupBy(
-    walk(rows, dayOf(now - 86_400_000)).flatMap(([day, held]) =>
+    walk(rows, dayOf(now - dayMs), coins.length ? since : undefined).flatMap(([day, held]) =>
       [
         ...new Set([
           ...rated,
+          ...(day < since ? [] : coins),
           ...held.flatMap(({ canonical, units }) => (units ? canonical : [])),
           ...(moved.get(day) ?? []).flatMap(({ canonical }) =>
             canonical.startsWith('fiat:') ? canonical : [],
@@ -45,7 +53,7 @@ export async function backfill(
         .map((assetId) => ({ assetId, day })),
     ),
     ({ assetId, day }) => {
-      const age = (now - Date.parse(day)) / 86_400_000
+      const age = (now - Date.parse(day)) / dayMs
       return `${assetId} ${assetId.startsWith('fiat:') ? 0 : Math.floor(age / span)}`
     },
   ).values()

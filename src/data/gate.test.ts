@@ -70,14 +70,16 @@ test('a later or shorter answer never shortens or lifts a pause', async () => {
   await expect(fetch('publicnode', '/base')).rejects.toThrow('Try again in 4 minutes.')
 })
 
-test('other statuses fail plainly without a pause, and thrown errors and bodies pass through', async () => {
+test('other statuses and an unreachable provider fail plainly without a pause, and bodies pass through', async () => {
   const { fetch, asked } = open({
     llama: () => ({ type: 'status', status: 404, retryAfter: null }),
     coingecko: () => Promise.reject(new Error('coingecko: offline')),
   })
   await expect(fetch('llama', '/chart')).rejects.toThrow('DefiLlama answered 404.')
   await expect(fetch('llama', '/chart')).rejects.toThrow('DefiLlama answered 404.')
-  await expect(fetch('coingecko', '/coins/list')).rejects.toThrow('coingecko: offline')
+  const unreachable = await fetch('coingecko', '/coins/list').catch((error: Error) => error)
+  expect(unreachable).toEqual(new Error('Could not reach CoinGecko. Check your connection.'))
+  expect(unreachable).not.toHaveProperty('cause')
   expect(await fetch('frankfurter', '/latest')).toBe('frankfurter')
   expect(asked).toEqual(['llama', 'llama', 'coingecko', 'frankfurter'])
 })

@@ -3,7 +3,7 @@ import { Search01Icon } from '@hugeicons/core-free-icons'
 import { useNavigate, useParams, useRouter } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { formatUnits } from 'viem'
-import { date, day, local, plural, quantity } from '../core/format.ts'
+import { date, day, dayMs, local, messageOf, plural, quantity } from '../core/format.ts'
 import { type Group, type Searchable, search } from '../core/search.ts'
 import {
   createEvmAccount,
@@ -31,7 +31,7 @@ import {
 } from '../data/categories.ts'
 import { removeImport } from '../data/imports.ts'
 import { keywords, suggest } from '../data/keywords.ts'
-import { type Identity, type Movement, movements } from '../data/ledger.ts'
+import { type Identity, keyOf, type Movement, movements } from '../data/ledger.ts'
 import {
   createMerchant,
   editMerchant,
@@ -41,9 +41,18 @@ import {
 } from '../data/merchants.ts'
 import type { Position } from '../data/portfolio.ts'
 import { strip } from '../data/roles.ts'
-import { type Address, type Category, type Institution, isCanonical } from '../data/schema.ts'
-import { listed } from '../data/tokens.ts'
-import { decide, type LegKey, legKey, saveRoute, undecide } from '../data/transfers.ts'
+import {
+  type Address,
+  type Category,
+  dayOf,
+  type Institution,
+  isCanonical,
+} from '../data/schema.ts'
+import { currencies, fiat } from '../data/settings.ts'
+import { type Period, periods } from '../data/streams.ts'
+import { say } from '../data/subscriptions.ts'
+import { listed, tokens, unlisted } from '../data/tokens.ts'
+import { decide, forgetRoute, type LegKey, legKey, saveRoute, undecide } from '../data/transfers.ts'
 import { AmountInput } from '../ui/amount.tsx'
 import { Choice } from '../ui/choice.tsx'
 import { Combobox, type Option } from '../ui/combobox.tsx'
@@ -62,8 +71,11 @@ import { Import } from './-import-dialog.tsx'
 import { close, type ManualView, type Prompt, useLayer } from './-layer.ts'
 import { sum } from './-money.tsx'
 import { PairSheet } from './-pair.tsx'
+import { periodLabels } from './-subscriptions.ts'
 
 type Named = { id: string; name: string }
+
+const periodsListed = Object.keys(periods) as Period[]
 type Dialog = { open: boolean; onClose: () => void }
 
 export function Prompts() {
@@ -71,7 +83,7 @@ export function Prompts() {
   const [prompt, setPrompt] = useState<Prompt>()
   if (layer.kind === 'prompt' && layer.prompt !== prompt) setPrompt(layer.prompt)
   const { db } = root.useRouteContext()
-  const { holdings } = root.useLoaderData()
+  const { holdings, accounts } = root.useLoaderData()
   const { institutionId, accountId, assetId, merchantId, categoryId } = useParams({ strict: false })
   const leaving = (shown: boolean) => (shown ? () => navigate({ to: '/categories' }) : undefined)
   const router = useRouter()
@@ -98,7 +110,6 @@ export function Prompts() {
       key={id}
       title={`Rename ${table}`}
       action="Rename"
-      placeholder="Ledger"
       initial={name}
       onSubmit={async (next) => {
         await rename(db, table, id, next)
@@ -111,6 +122,7 @@ export function Prompts() {
     key: string,
     title: string,
     action: string,
+    destructive: boolean,
     body: string,
     run: () => Promise<void>,
     leave?: () => Promise<unknown>,
@@ -120,6 +132,7 @@ export function Prompts() {
       key={key}
       title={title}
       action={action}
+      destructive={destructive}
       onSubmit={async () => {
         await run()
         if (leave) await leave()
@@ -139,7 +152,7 @@ export function Prompts() {
     body: string,
     run: () => Promise<void>,
     leave?: () => Promise<unknown>,
-  ) => confirm(id, `Remove ${name}?`, 'Remove', body, run, leave)
+  ) => confirm(id, `Remove ${name}?`, 'Remove', true, body, run, leave)
 
   switch (prompt.kind) {
     case 'add-institution':
@@ -148,7 +161,6 @@ export function Prompts() {
           {...dialog}
           title="Add institution"
           action="Add institution"
-          placeholder="Ledger"
           onSubmit={async (name) => {
             const { id } = await createInstitution(db, name)
             await refresh()
@@ -217,11 +229,8 @@ export function Prompts() {
           <Import
             {...dialog}
             key={`${prompt.key} ${prompt.at}`}
-            title={
-              prompt.files.length > 1
-                ? `Import ${prompt.at + 1} of ${prompt.files.length}`
-                : 'Import'
-            }
+            at={prompt.at}
+            of={prompt.files.length}
             file={file}
             institutionId={prompt.institutionId}
             accountId={prompt.accountId}
@@ -277,6 +286,67 @@ export function Prompts() {
           )}
         </FormDialog>
       )
+    case 'recurring':
+    case 'period': {
+      const { kind, movement, title } = prompt
+      return (
+        <FormDialog
+          {...dialog}
+          key={keyOf(movement)}
+          title={kind === 'recurring' ? `${title} is recurring` : `Period of ${title}`}
+          action="Save"
+          onSubmit={async (form) => {
+            const billed = periodsListed.find((period) => period === form.get('period'))
+            if (!billed) throw new Error('Choose a period.')
+            const cancelledOn = kind === 'period' ? prompt.cancelledOn : null
+            await say(db, movement, { source: 'user', billed, cancelledOn })
+            await refresh()
+            if (kind === 'recurring') await navigate({ to: '/subscriptions' })
+          }}
+        >
+          {(error) => (
+            <>
+              <Choice
+                label="Billed"
+                name="period"
+                initial={kind === 'period' ? prompt.period : 'month'}
+                options={periodsListed.map((value) => ({ value, label: periodLabels[value] }))}
+              />
+              {error && <p className="text-caption text-negative">{error}</p>}
+            </>
+          )}
+        </FormDialog>
+      )
+    }
+    case 'cancelled': {
+      const today = local(Date.now())
+      const { movement, title, period: billed } = prompt
+      return (
+        <FormDialog
+          {...dialog}
+          key={keyOf(movement)}
+          title={`${title} is cancelled`}
+          action="Save"
+          onSubmit={async (form) => {
+            const time = Date.parse(String(form.get('day')))
+            if (Number.isNaN(time)) throw new Error('Choose a day.')
+            await say(db, movement, { source: 'user', billed, cancelledOn: dayOf(time) })
+            await refresh()
+          }}
+        >
+          {(error) => (
+            <>
+              <Field label="Cancelled on" error={error}>
+                <Input name="day" type="date" defaultValue={today} max={today} />
+              </Field>
+              <p className="text-dim">
+                It leaves the totals. A charge after that day brings it back.
+              </p>
+            </>
+          )}
+        </FormDialog>
+      )
+    }
     case 'add-category':
       return (
         <FormDialog
@@ -404,10 +474,26 @@ export function Prompts() {
         legKey(prompt.key),
         `${prompt.action}: ${prompt.title}`,
         prompt.action,
+        false,
         external
           ? 'It counts as money to or from outside and is never proposed again.'
           : 'The movement is open again and may be proposed.',
         () => (external ? decide(db, prompt.key, { state: 'external' }) : undecide(db, prompt.key)),
+      )
+    }
+    case 'route': {
+      const { from, to, action } = prompt
+      const names = [from, to].map((id) => accounts.get(id)?.name ?? '')
+      const save = action === 'Save route'
+      return confirm(
+        `${action} ${from} ${to}`,
+        `${action}: ${names.join(' to ')}`,
+        action,
+        false,
+        save
+          ? 'Exact amounts sent this way pair on their own from now on.'
+          : 'Transfers that only this route paired wait to be confirmed again, and count as spending until then.',
+        () => (save ? saveRoute : forgetRoute)(db, from, to),
       )
     }
     case 'clear-ai':
@@ -479,7 +565,7 @@ function Categorize({ movement, title, party, chosen, onSaved, open, onClose }: 
       await onSaved()
       onClose()
     } catch (error) {
-      setFault(error instanceof Error ? error.message : String(error))
+      setFault(messageOf(error))
     }
   }
 
@@ -515,7 +601,7 @@ function Categorize({ movement, title, party, chosen, onSaved, open, onClose }: 
               placeholder="Search categories"
               autoCorrect="off"
               spellCheck={false}
-              className="h-10 w-full rounded-glass border border-line bg-surface pr-3 pl-9 text-nav outline-none transition focus:border-dim"
+              className="h-10 w-full rounded-glass border border-line bg-surface pr-3 pl-9 text-nav transition focus:border-dim"
             />
           </div>
         }
@@ -552,7 +638,7 @@ function Categorize({ movement, title, party, chosen, onSaved, open, onClose }: 
                     key={`${pick.group} ${pick.id}`}
                     value={pick}
                     onClick={() => save(pick)}
-                    className="flex h-8 select-none items-center gap-2.5 rounded-control px-2 outline-none data-highlighted:bg-fill"
+                    className="flex h-8 select-none items-center gap-2.5 rounded-control px-2 data-highlighted:bg-fill"
                   >
                     <Tile hue={hues[pick.icon]} icon={icons[pick.icon]} size="sm" />
                     <span className="shrink-0 font-medium">{pick.label}</span>
@@ -623,7 +709,7 @@ type TransferDialogProps = Dialog & {
   onSaved: () => Promise<void>
 }
 
-const days30 = 30 * 86_400_000
+const days30 = 30 * dayMs
 
 function TransferDialog({ own, title, initial, onSaved, open, onClose }: TransferDialogProps) {
   const { db } = root.useRouteContext()
@@ -843,11 +929,21 @@ function AddAccount({ institution, initial, onSaved, onManual, ...dialog }: AddA
   )
 }
 
+type Coins =
+  | { status: 'loading' }
+  | { status: 'ready'; options: readonly Option[] }
+  | { status: 'failed' }
+
+const cash = currencies.map((currency): Option => {
+  const { id, symbol, name } = fiat(currency)
+  return { value: id, label: symbol, note: name }
+})
+
 type AddHoldingProps = Dialog & { account: ManualView; onSaved: () => Promise<void> }
 
 function AddHolding({ account, onSaved, open, onClose }: AddHoldingProps) {
-  const { db } = root.useRouteContext()
-  const [options, setOptions] = useState<Option[]>([])
+  const { db, fetch } = root.useRouteContext()
+  const [coins, setCoins] = useState<Coins>({ status: 'loading' })
   const [fault, setFault] = useState<'asset' | 'amount'>('amount')
   const [symbol, setSymbol] = useState<string>()
   const today = local(Date.now())
@@ -855,16 +951,26 @@ function AddHolding({ account, onSaved, open, onClose }: AddHoldingProps) {
   useEffect(() => {
     if (!open) return
     setSymbol(undefined)
-    db.read(listed).then((rows) =>
-      setOptions(
-        rows.map(({ id, symbol, name }) => ({
-          value: id,
-          label: symbol.toUpperCase(),
-          note: name,
-        })),
-      ),
-    )
-  }, [db, open])
+    setCoins({ status: 'loading' })
+    db.read(listed)
+      .then((rows) => {
+        const load = tokens(db, fetch, Date.now())
+        return rows.length ? rows : load.then(() => db.read(listed))
+      })
+      .then(
+        (rows) =>
+          setCoins({
+            status: 'ready',
+            options: rows.map(({ id, symbol, name }) => ({
+              value: id,
+              label: symbol.toUpperCase(),
+              note: name,
+            })),
+          }),
+        () => setCoins({ status: 'failed' }),
+      )
+  }, [db, fetch, open])
+  const options = coins.status === 'ready' ? [...cash, ...coins.options] : cash
   const available = options.filter(({ value }) => !account.positions.some(({ id }) => id === value))
 
   return (
@@ -892,7 +998,7 @@ function AddHolding({ account, onSaved, open, onClose }: AddHoldingProps) {
         <>
           <Field
             label="Asset"
-            error={fault === 'asset' ? error : undefined}
+            error={coins.status === 'failed' ? unlisted : fault === 'asset' ? error : undefined}
             note={
               <a
                 href="https://www.coingecko.com/en/api"
@@ -907,7 +1013,9 @@ function AddHolding({ account, onSaved, open, onClose }: AddHoldingProps) {
             <Combobox
               name="asset"
               options={available}
-              placeholder="Search coins"
+              placeholder={
+                coins.status === 'loading' ? 'Loading coins…' : 'Search coins and currencies'
+              }
               onChange={(value) => setSymbol(options.find((o) => o.value === value)?.label)}
             />
           </Field>

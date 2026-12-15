@@ -12,7 +12,7 @@ export type Party<Id> =
   | { kind: 'known'; role: Known['kind']; name: Known['name'] }
   | { kind: 'nobody' }
 
-export type Venue =
+type Venue =
   | { by: 'known'; role: 'dex' | 'wrapped'; name: Known['name'] }
   | { by: 'event'; pool: Pool }
 

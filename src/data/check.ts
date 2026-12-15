@@ -3,7 +3,7 @@ import type { Crawl } from './crawl.ts'
 import type { Read } from './roles.ts'
 import type { Address, DeploymentId } from './schema.ts'
 
-export type Hole = {
+type Hole = {
   wallet: Address
   assetId: DeploymentId
   held: bigint

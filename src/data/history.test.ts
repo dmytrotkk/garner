@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { account, coin, held, institution, migrated, moved } from '../../host/fresh.ts'
-import { history } from './history.ts'
+import { closes, history } from './history.ts'
 import { portfolio } from './portfolio.ts'
 import { type CanonicalId, type Day, q } from './schema.ts'
 import { setSetting } from './settings.ts'
@@ -114,4 +114,25 @@ test('another display currency is refused without a rate, leaves out the days be
 
 test('nothing held means no points', async () => {
   expect(await history(await migrated(), {}, now)).toEqual({ currency: 'USD', points: [] })
+})
+
+test('closes are every stored day in the display currency, from the last time the coin was held without a break', async () => {
+  const db = await migrated()
+  const price = (assetId: CanonicalId, day: Day, usd: number) => ({ assetId, day, usd })
+  await db.write(
+    q.insertInto('asset').values([eth, usdc, euro]),
+    q
+      .insertInto('price')
+      .values([
+        price(euro.id, '2025-01-01', 2),
+        price(eth.id, '2025-01-01', 1000),
+        price(eth.id, '2025-01-02', 1100),
+        price(eth.id, '2026-09-18', 2000),
+        price(eth.id, '2026-09-20', 2400),
+        price(usdc.id, '2026-09-22', 1),
+      ]),
+  )
+  const series = await closes(db, [eth.id, usdc.id], 'EUR', now)
+  expect(series.get(eth.id)).toEqual([1000, 1000, 1200, 1200, 1200, 1200])
+  expect(series.get(usdc.id)).toEqual([0.5, 0.5])
 })

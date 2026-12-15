@@ -140,7 +140,7 @@ export const routescan: Explorer = {
         ),
       ),
     )
-    if (settled < from) return { touches: [], through: from - 1, more: false }
+    if (settled < from) return { touches: [], through: from - 1, head: settled, more: false }
     const pages =
       <Row>(action: string, row: z.ZodType<Row>) =>
       async (number: number) =>
@@ -221,6 +221,7 @@ export const routescan: Explorer = {
     return {
       touches: touches.toSorted((a, b) => a.block - b.block || a.hash.localeCompare(b.hash)),
       through,
+      head: settled,
       more: through < settled,
     }
   },

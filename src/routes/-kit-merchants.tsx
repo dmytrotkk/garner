@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { date, local } from '../core/format.ts'
+import { date, local, monthShort } from '../core/format.ts'
 import type { MerchantKind } from '../data/merchants.ts'
 import { Card } from '../ui/card.tsx'
 import { BlendChart } from '../ui/charts/blend.tsx'
@@ -159,7 +159,6 @@ const history: readonly Column<Movement>[] = [
 ]
 
 const months = Array.from({ length: 12 }, (_, index) => Date.UTC(2025, 10 + index, 1))
-const short = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
 
 function Merchant({ merchant }: { merchant: Merchant }) {
   const { name, kind, first, movements: list, total: value, last } = merchant
@@ -169,7 +168,7 @@ function Merchant({ merchant }: { merchant: Merchant }) {
       .filter(({ time }) => time >= start && time < end)
       .reduce((all, { amount }) => all + Math.abs(amount), 0)
     return {
-      label: short.format(start),
+      label: monthShort(start),
       slices: sum ? [{ key: name, label: first.kind.name, hue: first.kind.hue, value: sum }] : [],
     }
   })

@@ -44,7 +44,7 @@ export type Touch = {
   hits: readonly Hit[]
 }
 
-export type Batch = { touches: readonly Touch[]; through: number; more: boolean }
+export type Batch = { touches: readonly Touch[]; through: number; head: number; more: boolean }
 
 export type Explorer = {
   id: 'routescan'

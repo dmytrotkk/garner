@@ -45,6 +45,7 @@ test('twins pair on their own: the same instant and words, opposite amounts, two
     with: b.key,
     sent: e('0.5'),
     received: e('0.5'),
+    saved: false,
   })
   expect(stateOf(result, out1)).toEqual(pairedWith(in1))
   expect(stateOf(result, in1)).toEqual(pairedWith(out1))
@@ -160,6 +161,7 @@ test('a decision pins both legs ahead of every tier, and external takes a leg ou
     with: other.key,
     sent: e('50'),
     received: e('50'),
+    saved: false,
   })
   expect(stateOf(result, twin)).toEqual({ state: 'external' })
   expect(stateOf(result, other)).toMatchObject({ state: 'paired', via: 'user', with: out.key })
@@ -291,7 +293,7 @@ test('a saved route pairs exact counterparts on its own, nearest first, one dire
   const ret = leg('san', 's3', at(20, 13), '50', 'from act')
   const legs = [in0, in1, out1, out2, in2, back, ret]
   const result = pair(legs, [], routed)
-  const bound = { state: 'paired', via: 'route', sent: e('100'), received: e('100') }
+  const bound = { state: 'paired', via: 'route', sent: e('100'), received: e('100'), saved: true }
   expect(stateOf(result, out1)).toEqual({ ...bound, with: in1.key })
   expect(stateOf(result, in1)).toEqual({ ...bound, with: out1.key })
   expect(stateOf(result, in0)).toEqual({ state: 'unmatched' })
@@ -304,6 +306,13 @@ test('a saved route pairs exact counterparts on its own, nearest first, one dire
     with: [{ with: ret.key, fit: 'exact' }],
   })
   expect(pair(legs.toReversed(), [], routed)).toEqual(result)
+  const made = [
+    { key: out2.key, state: 'paired' as const, with: in2.key },
+    { key: back.key, state: 'paired' as const, with: ret.key },
+  ]
+  const decided = pair(legs, made, routed)
+  expect(stateOf(decided, in2)).toMatchObject({ via: 'user', saved: true })
+  expect(stateOf(decided, ret)).toMatchObject({ via: 'user', saved: false })
   expect(stateOf(pair(legs, [], []), out1)).toMatchObject({ state: 'proposed' })
 })
 

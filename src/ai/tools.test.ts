@@ -203,7 +203,7 @@ test('categorize hands out open parties, saves the first answer of each and stop
   const named = async (name: string) =>
     (await db.read(q.selectFrom('category').select('id').where('name', '=', name)))[0]?.id ?? ''
   await setRule(db, 'acme payroll', await named('Salary'))
-  expect(pending(await movements(db, { all: true })).movements).toBe(5)
+  expect(pending(await movements(db, { all: true })).movements).toBe(4)
 
   const first = await call(ctx, 'categorize', {})
   expect(first).toMatchObject({

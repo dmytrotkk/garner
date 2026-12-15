@@ -4,6 +4,7 @@ import { Search01Icon } from '@hugeicons/core-free-icons'
 import { useState } from 'react'
 import type { Group } from '../core/search.ts'
 import type { Command } from './command.ts'
+import { Veil } from './dialog.tsx'
 import { Glyph } from './glyph.tsx'
 import { Icon } from './icon.tsx'
 import { Blank, Tile } from './tile.tsx'
@@ -49,7 +50,7 @@ function List({ find, initial, placeholder, onRun }: ListProps) {
           autoCorrect="off"
           spellCheck={false}
           onFocus={(event) => event.currentTarget.select()}
-          className="h-full min-w-0 flex-1 text-nav outline-none"
+          className="h-full min-w-0 flex-1 text-nav"
         />
       </div>
       <Autocomplete.List className="max-h-100 overflow-y-auto p-2 empty:hidden">
@@ -94,7 +95,7 @@ export function Palette({ open, onClose, ...list }: Props) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 bg-scrim backdrop-blur-veil transition data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Veil />
         <Dialog.Popup
           aria-label={list.placeholder}
           finalFocus={false}

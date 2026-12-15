@@ -1,7 +1,6 @@
 import {
   Agreement01Icon,
   AirplaneTakeOff01Icon,
-  ArrowDataTransferHorizontalIcon,
   Atm01Icon,
   BabyBottleIcon,
   BankIcon,
@@ -19,7 +18,6 @@ import {
   DeliveryBox01Icon,
   DrinkIcon,
   Dumbbell01Icon,
-  Exchange01Icon,
   Film01Icon,
   FuelStationIcon,
   GameController01Icon,
@@ -38,7 +36,6 @@ import {
   ParkingAreaSquareIcon,
   PercentCircleIcon,
   PlugSocketIcon,
-  RepeatIcon,
   Restaurant01Icon,
   Road01Icon,
   ScissorIcon,
@@ -58,7 +55,9 @@ import {
   Wrench01Icon,
 } from '@hugeicons/core-free-icons'
 import { Link } from '@tanstack/react-router'
-import { dash, plural } from '../core/format.ts'
+import { ArrowLeftRight, RefreshCw, Repeat } from 'lucide-react'
+import { useState } from 'react'
+import { dash, plural, sentence } from '../core/format.ts'
 import type { CategoryIcon } from '../data/categories.ts'
 import type { Assignment } from '../data/ledger.ts'
 import type { MerchantKind } from '../data/merchants.ts'
@@ -69,6 +68,7 @@ import type { IconSvgElement } from '../ui/icon.tsx'
 import { Icon } from '../ui/icon.tsx'
 import { Notice } from '../ui/notice.tsx'
 import { Scan } from '../ui/scan.tsx'
+import { handoffTo, OpenIn, type Target, useTargets } from './-connect.tsx'
 import { root } from './-data.ts'
 import { dismiss, useDismissal } from './-notice.ts'
 
@@ -92,7 +92,7 @@ export const icons: Record<CategoryIcon, IconSvgElement> = {
   atm: Atm01Icon,
   briefcase: Briefcase01Icon,
   receive: MoneyReceive01Icon,
-  transfer: ArrowDataTransferHorizontalIcon,
+  transfer: ArrowLeftRight,
   coffee: Coffee01Icon,
   car: Car01Icon,
   fuel: FuelStationIcon,
@@ -101,7 +101,7 @@ export const icons: Record<CategoryIcon, IconSvgElement> = {
   baby: BabyBottleIcon,
   people: UserGroupIcon,
   bank: BankIcon,
-  repeat: RepeatIcon,
+  repeat: Repeat,
   tag: Tag01Icon,
   laptop: LaptopIcon,
   percent: PercentCircleIcon,
@@ -190,7 +190,7 @@ export const kindIcons: Record<MerchantKind, IconSvgElement> = {
   utility: PlugSocketIcon,
   insurer: Shield01Icon,
   bank: BankIcon,
-  exchange: Exchange01Icon,
+  exchange: RefreshCw,
   lender: MoneyBag01Icon,
   employer: Briefcase01Icon,
   government: CourtHouseIcon,
@@ -199,20 +199,63 @@ export const kindIcons: Record<MerchantKind, IconSvgElement> = {
   services: CustomerService01Icon,
 }
 
-export const kindLabel = (kind: MerchantKind) => kind.charAt(0).toUpperCase() + kind.slice(1)
+export const kindLabel = (kind: MerchantKind) => sentence(kind)
 
-export const prompt = 'Categorize my movements in Garner until its categorize tool says done.'
+const prompt = 'Categorize my movements in Garner until its categorize tool says done.'
 
-export function useCategorizeNotice() {
-  const { pending } = root.useLoaderData()
-  const dismissal = useDismissal('categorize')
-  if (!pending || dismissal.state === 'closed') return undefined
+type NoticeProps = {
+  pending: number
+  targets: readonly Target[]
+  failed: Target | null
+  onOpen: (target: Target) => void
+  onClose: () => void
+}
+
+export function CategorizeNotice({ pending, targets, failed, onOpen, onClose }: NoticeProps) {
+  const copy = <Copy text={prompt} label="Copy prompt" variant="secondary" />
   return (
     <Notice
       lead={<Scan />}
       title={`Let your AI app categorize ${plural(pending, 'movement')}`}
-      text="Copy the prompt, paste it into Claude or ChatGPT, done."
-      action={<Copy text={prompt} label="Copy prompt" variant="secondary" />}
+      text={
+        failed
+          ? `${failed.name} didn't open. Copy the prompt and paste it there.`
+          : targets.length
+            ? 'Open your AI app, press send, done.'
+            : 'Copy the prompt, paste it into Claude or ChatGPT, done.'
+      }
+      action={
+        targets.length ? (
+          <span className="flex gap-2">
+            <OpenIn targets={targets} onOpen={onOpen} />
+            {copy}
+          </span>
+        ) : (
+          copy
+        )
+      }
+      onClose={onClose}
+    />
+  )
+}
+
+export function useCategorizeNotice() {
+  const { pending } = root.useLoaderData()
+  const { handoff } = root.useRouteContext()
+  const dismissal = useDismissal('categorize')
+  const shown = pending > 0 && dismissal.state !== 'closed'
+  const targets = useTargets(shown)
+  const [failed, fail] = useState<Target | null>(null)
+  if (!shown) return undefined
+  return (
+    <CategorizeNotice
+      pending={pending}
+      targets={targets}
+      failed={failed}
+      onOpen={(target) => {
+        fail(null)
+        handoff(handoffTo(target, prompt)).catch(() => fail(target))
+      }}
       onClose={() => dismiss('categorize', pending)}
     />
   )

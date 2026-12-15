@@ -22,14 +22,14 @@ export function Segmented<Value extends string>({ label, value, options, onChang
       <Tabs.List
         activateOnFocus={value !== null}
         aria-label={label}
-        className="relative flex h-7 gap-0.5 rounded-glass bg-fill p-0.5 text-caption"
+        className="relative flex h-7 gap-0.5 rounded-control bg-fill p-0.5 text-caption"
       >
-        <Tabs.Indicator className="slide absolute inset-y-0.5 left-0 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-surface bg-fill" />
+        <Tabs.Indicator className="slide absolute inset-y-0.5 left-0 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-thumb bg-fill" />
         {options.map((option) => (
           <Tabs.Tab
             key={option.value}
             value={option.value}
-            className="relative inline-flex items-center rounded-surface px-3 font-medium text-dim transition hover:text-ink data-active:text-ink"
+            className="relative inline-flex items-center rounded-thumb px-3 font-medium text-dim transition hover:text-ink data-active:text-ink"
           >
             {option.label}
           </Tabs.Tab>

@@ -1,14 +1,22 @@
 import { parseUnits } from 'viem'
-import { date, dayMonth, month, monthShort } from '../core/format.ts'
+import { date, dayMonth, dayMs, month, monthShort, sentence } from '../core/format.ts'
 import { plain, words } from '../core/search.ts'
-import type { Movement } from './ledger.ts'
+import { type Movement, uncategorized } from './ledger.ts'
 import { type CategoryType, type Day, dayOf } from './schema.ts'
-import { internal, spends } from './spending.ts'
+import { type FeeKind, feeOf, internal, spends } from './spending.ts'
 
-export type Flag = 'spent' | 'received' | 'uncategorized'
-export type Figure = { value: bigint; places: number }
-export type Period = { from: Day; to: Day }
-export type Facet =
+export const feeFlags = {
+  charge: 'bank charges',
+  payment: 'payment fees',
+  exchange: 'exchange fees',
+  transfer: 'transfer fees',
+} as const satisfies Record<FeeKind, string>
+
+type FeeFlag = 'fees' | (typeof feeFlags)[FeeKind]
+export type Flag = 'spent' | 'received' | 'uncategorized' | FeeFlag
+type Figure = { value: bigint; places: number }
+type Period = { from: Day; to: Day }
+type Facet =
   | ({ kind: 'period' } & Period)
   | { kind: 'amount'; value: Figure }
   | { kind: 'range'; from: Figure; to: Figure }
@@ -28,23 +36,22 @@ const stops = new Set(
     ' ',
   ),
 )
-const flagWords: Record<string, Flag> = {
-  spent: 'spent',
-  spend: 'spent',
-  spending: 'spent',
-  received: 'received',
-  uncategorized: 'uncategorized',
-  uncategorised: 'uncategorized',
-}
-const flagOrder: readonly Flag[] = ['spent', 'received', 'uncategorized']
-const comparators: Record<string, 'over' | 'under'> = {
-  over: 'over',
-  above: 'over',
-  'more than': 'over',
-  under: 'under',
-  below: 'under',
-  'less than': 'under',
-}
+const feeWords: readonly Flag[] = ['fees', ...Object.values(feeFlags)]
+const flagOrder: readonly Flag[] = ['spent', 'received', 'uncategorized', ...feeWords]
+const flagWords = new Map<string, Flag>([
+  ...flagOrder.map((flag) => [flag, flag] as const),
+  ['spend', 'spent'],
+  ['spending', 'spent'],
+  ['uncategorised', 'uncategorized'],
+])
+const comparators = new Map<string, 'over' | 'under'>([
+  ['over', 'over'],
+  ['above', 'over'],
+  ['more than', 'over'],
+  ['under', 'under'],
+  ['below', 'under'],
+  ['less than', 'under'],
+])
 const names = Array.from({ length: 12 }, (_, at) => plain(monthShort(Date.UTC(2000, at))))
 const fullNames = Array.from({ length: 12 }, (_, at) =>
   plain(month(Date.UTC(2000, at))).replace(' 2000', ''),
@@ -232,9 +239,9 @@ function facetAt(at: number, context: Context): Read<Facet> {
     if (found && start) return asPeriod(span(start.from, today), found.next)
   }
   const pair = `${text} ${lower[at + 1]}`
-  const [kind, after] = comparators[pair]
-    ? [comparators[pair], at + 2]
-    : [comparators[text], at + 1]
+  const paired = <Value>(known: ReadonlyMap<string, Value>) =>
+    known.has(pair) ? ([known.get(pair), at + 2] as const) : ([known.get(text), at + 1] as const)
+  const [kind, after] = paired(comparators)
   const compared = kind && figure(lower[after])
   if (kind && compared) return { value: { kind, value: compared }, next: after + 1 }
   const range = ranged(at, 'to')
@@ -246,8 +253,8 @@ function facetAt(at: number, context: Context): Read<Facet> {
   }
   const value = figure(text)
   if (value) return { value: { kind: 'amount', value }, next: at + 1 }
-  const flag = flagWords[text]
-  return flag && { value: { kind: 'flag', flag }, next: at + 1 }
+  const [flag, next] = paired(flagWords)
+  return flag && { value: { kind: 'flag', flag }, next }
 }
 
 function read(input: string, today: Day): Span[] {
@@ -276,13 +283,19 @@ function read(input: string, today: Day): Span[] {
     .filter(({ tokens }) => tokens.length > 0)
 }
 
+export const charging = (facets: readonly Facet[]) =>
+  facets.some((facet) => facet.kind === 'flag' && feeWords.includes(facet.flag))
+
 export function parse(input: string, today: Day): Query {
   const spans = read(input, today)
+  const facets = spans.flatMap((span) => (span.kind === 'facet' ? [span.facet] : []))
   return {
     words: spans.flatMap((span) =>
       span.kind === 'word' || span.kind === 'quoted' ? span.tokens : [],
     ),
-    facets: spans.flatMap((span) => (span.kind === 'facet' ? [span.facet] : [])),
+    facets: charging(facets)
+      ? facets.filter((facet) => facet.kind !== 'flag' || facet.flag !== 'spent')
+      : facets,
   }
 }
 
@@ -344,7 +357,7 @@ export function reading({ words: typed, facets }: Query) {
     return [`${facet.from === facet.to ? 'on' : name.includes(' to ') ? 'from' : 'in'} ${name}`]
   })
   return [
-    subject ? subject.charAt(0).toUpperCase() + subject.slice(1) : 'Movements',
+    sentence(subject || 'movements'),
     typed.length ? `matching "${typed.join(' ')}"` : '',
     amounts.join(' and '),
     periods.join(' and '),
@@ -353,22 +366,37 @@ export function reading({ words: typed, facets }: Query) {
     .join(' ')
 }
 
-const size = ({ quantity }: Movement) => (quantity < 0n ? -quantity : quantity)
+const charged =
+  (kind?: FeeKind) =>
+  (row: Movement, type: CategoryType | undefined): boolean => {
+    const fee = feeOf(row, type)
+    return fee !== undefined && (!kind || fee.kind === kind)
+  }
 
 const flagged: Record<Flag, (row: Movement, type: CategoryType | undefined) => boolean> = {
   spent: spends,
   received: (row, type) => row.kind !== 'trade' && !internal(row, type) && row.quantity > 0n,
-  uncategorized: (row) => row.kind !== 'trade' && row.assignment.state === 'open',
+  uncategorized,
+  fees: charged(),
+  'bank charges': charged('charge'),
+  'payment fees': charged('payment'),
+  'exchange fees': charged('exchange'),
+  'transfer fees': charged('transfer'),
 }
 
 export function holds(
   facets: readonly Facet[],
   typeOf: (row: Movement) => CategoryType | undefined,
 ) {
+  const sized = charging(facets)
+  const size = (row: Movement) => {
+    const quantity = sized ? (feeOf(row, typeOf(row))?.quantity ?? 0n) : row.quantity
+    return quantity < 0n ? -quantity : quantity
+  }
   const test = (facet: Facet): ((row: Movement) => boolean) => {
     switch (facet.kind) {
       case 'period': {
-        const [from, to] = [timeOf(facet.from), timeOf(facet.to) + 86_400_000]
+        const [from, to] = [timeOf(facet.from), timeOf(facet.to) + dayMs]
         return ({ time }) => time >= from && time < to
       }
       case 'amount': {

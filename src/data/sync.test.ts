@@ -11,11 +11,11 @@ import { createEvmAccount, createManualAccount, remove, setHolding } from './acc
 import { createDb } from './db.ts'
 import { gate } from './gate.ts'
 import type { Provider, Reply, Transport } from './host.ts'
-import { refresh } from './refresh.ts'
+import { fail, freshen, refresh, syncState } from './refresh.ts'
 import { type CanonicalId, type Day, dayOf, migrations, q } from './schema.ts'
 import { setCurrency, setSetting, settings } from './settings.ts'
 import { sync } from './sync.ts'
-import { due, listed, unlisted } from './tokens.ts'
+import { due, listed, tokens, unlisted } from './tokens.ts'
 
 const usdc = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
 const junk = '0x00000000000000000000000000000000deadbeef'
@@ -78,6 +78,11 @@ function rpc(chain: Institution[string], { method, params }: Call) {
       return { success: true, returnData }
     }),
   })
+}
+
+const asking = (id: CanonicalId, from: Day, to: Day) => {
+  const span = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1
+  return `/chart/${id}?start=${Date.parse(`${from}T12:00:00Z`) / 1000}&span=${span}&period=1d`
 }
 
 async function open() {
@@ -267,17 +272,40 @@ test('first sync stores assets, balances and prices, the latest rate under its p
   expect((await settings(db)).syncedAt).toBe(Date.parse('2026-09-20T12:00:00Z'))
 })
 
-test('prices, rates and backfill failing never fail the run, the observation is still stored', async () => {
+test('prices and rates failing fail the run after the observation is stored, and it does not count as synced', async () => {
   const { db, run, balances, quotes } = await open()
   await db.write(setSetting('currency', 'EUR'))
   quotes.down = true
-  await run('2026-09-20', { native: eth })
-  await run('2026-09-22', { native: eth })
+  await expect(run('2026-09-20', { native: eth })).rejects.toThrow('Could not reach')
+  await expect(run('2026-09-22', { native: eth })).rejects.toThrow('Could not reach')
   expect(await balances()).toEqual([
     { assetId: 'eip155:8453/native', day: '2026-09-20', quantity: eth.toString() },
   ])
   expect(await db.read(q.selectFrom('price').selectAll())).toEqual([])
-  expect((await settings(db)).syncedAt).toBe(Date.parse('2026-09-22T12:00:00Z'))
+  expect((await settings(db)).syncedAt).toBeNull()
+})
+
+test('a failed rate keeps the prices of the run, and the last good sync keeps its time', async () => {
+  const { db, run, prices, refusing } = await open()
+  await run('2026-09-20', { native: eth })
+  refusing.add('frankfurter')
+  await expect(run('2026-09-21', { native: 1n })).rejects.toThrow(
+    'Frankfurter is limiting requests. Try again in 1 minute.',
+  )
+  expect((await prices('coingecko:ethereum')).slice(-2)).toEqual([
+    { day: '2026-09-20', usd: 2500 },
+    { day: '2026-09-21', usd: 2500 },
+  ])
+  expect((await settings(db)).syncedAt).toBe(Date.parse('2026-09-20T12:00:00Z'))
+})
+
+test('a held currency the rate source does not know never fails the run', async () => {
+  const { db, run, move, prices } = await open()
+  const bank = await createManualAccount(db, 'w1', 'Bank')
+  await move(bank.id, 'fiat:AED', '2026-09-20', 100n)
+  await run('2026-09-21', {})
+  expect(await prices('fiat:AED')).toEqual([])
+  expect((await settings(db)).syncedAt).toBe(Date.parse('2026-09-21T12:00:00Z'))
 })
 
 test('refresh runs one sync at a time, and a request during a run or its reload queues one more', async () => {
@@ -295,6 +323,51 @@ test('refresh runs one sync at a time, and a request during a run or its reload 
   resolve()
   await first
   expect(reloads).toBe(2)
+})
+
+test('a failed run reloads after it stored what it read and keeps its reason until a good one', async () => {
+  const { db, fetch, run, refusing, prices } = await open()
+  await run('2026-09-20', { native: eth })
+  refusing.add('frankfurter')
+  const seen: unknown[] = []
+  const done = async () => {
+    seen.push((await prices('coingecko:ethereum')).at(-1))
+  }
+  await refresh(db, fetch, done)
+  expect(seen).toEqual([{ day: dayOf(Date.now()), usd: 2500 }])
+  expect(syncState()).toMatchObject({
+    status: 'failed',
+    error: 'Frankfurter is limiting requests. Try again in 1 minute.',
+    currency: null,
+  })
+  refusing.clear()
+  await run('2026-09-21', { native: eth })
+  await refresh(db, fetch, done)
+  expect(syncState()).toEqual({ status: 'idle' })
+  fail(new Error('Could not reach Frankfurter. Check your connection.'), 'EUR')
+  expect(syncState()).toMatchObject({
+    status: 'failed',
+    error: 'Could not reach Frankfurter. Check your connection.',
+    currency: 'EUR',
+  })
+  await refresh(db, fetch, done)
+  expect(syncState()).toEqual({ status: 'idle' })
+})
+
+test('the window check starts a run only when one is due', async () => {
+  const { db, fetch, run } = await open()
+  await run('2026-09-20', { native: eth })
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const done = async () => resolve()
+  await db.write(setSetting('syncedAt', Date.now()))
+  await freshen(db, fetch, done)
+  expect(syncState()).toEqual({ status: 'idle' })
+  await db.write(setSetting('syncedAt', Date.now() - 16 * 60_000))
+  await freshen(db, fetch, done)
+  expect(syncState()).toEqual({ status: 'running', again: false })
+  await promise
+  await Bun.sleep(0)
+  expect(syncState()).toEqual({ status: 'idle' })
 })
 
 test('an account removed during the run drops out of the write', async () => {
@@ -346,8 +419,14 @@ test('the rule currency and the display currency get a rate for every past day o
   await run('2026-09-19', {})
   await run('2026-09-22', { native: eth })
   const latest = '/latest?base=EUR&symbols=USD'
-  expect(rates).toEqual([latest, latest, latest, '/2026-09-19..2026-09-21?base=EUR&symbols=USD'])
-  expect(await prices('fiat:EUR')).toEqual([
+  expect(rates).toEqual([
+    latest,
+    latest,
+    '/2025-09-19..2026-09-17?base=EUR&symbols=USD',
+    latest,
+    '/2026-09-19..2026-09-21?base=EUR&symbols=USD',
+  ])
+  expect((await prices('fiat:EUR')).slice(-5)).toEqual([
     { day: '2026-09-18', usd: 1.2 },
     { day: '2026-09-19', usd: 1.2 },
     { day: '2026-09-20', usd: 1.2 },
@@ -360,8 +439,8 @@ test('the rule currency and the display currency get a rate for every past day o
 
   await setCurrency(db, fetch, 'EUR', Date.parse('2026-09-23T08:00:00Z'))
   await run('2026-09-24', { native: eth })
-  expect(rates.slice(4)).toEqual([latest, latest, '/2026-09-23..2026-09-23?base=EUR&symbols=USD'])
-  expect((await prices('fiat:EUR')).slice(4)).toEqual([
+  expect(rates.slice(5)).toEqual([latest, latest, '/2026-09-23..2026-09-23?base=EUR&symbols=USD'])
+  expect((await prices('fiat:EUR')).slice(-3)).toEqual([
     { day: '2026-09-22', usd: 1.25 },
     { day: '2026-09-23', usd: 1.2 },
     { day: '2026-09-24', usd: 1.2 },
@@ -457,7 +536,7 @@ test('a provider that is down costs five requests for past days, then the run st
   await move(exchange.id, 'coingecko:ethereum', '2020-01-01', eth)
   await move(exchange.id, 'coingecko:usd-coin', '2020-01-01', eth)
   quotes.down = true
-  await run('2026-09-21', {})
+  await expect(run('2026-09-21', {})).rejects.toThrow('Could not reach')
   expect(rates.filter((path) => path.includes('..')).length + charts.length).toBe(5)
   expect(await prices('coingecko:ethereum')).toEqual([])
 
@@ -491,10 +570,11 @@ test('a negative price is left out, asked once per app run, and the rest of the 
   await run('2026-09-22', { native: eth })
   await run('2026-09-22', { native: eth }, up, 13)
   expect(charts).toEqual([
-    `/chart/coingecko:glitch?start=${Date.parse('2026-09-20T12:00:00Z') / 1000}&span=2&period=1d`,
+    asking('coingecko:glitch', '2025-09-22', '2026-09-21'),
+    asking('coingecko:ethereum', '2025-09-22', '2026-09-21'),
   ])
   expect(await prices('coingecko:glitch')).toEqual([])
-  expect(await prices('coingecko:ethereum')).toEqual([{ day: '2026-09-22', usd: 2500 }])
+  expect((await prices('coingecko:ethereum')).at(-1)).toEqual({ day: '2026-09-22', usd: 2500 })
 })
 
 test('a second sync on the same day replaces the spot price', async () => {
@@ -503,7 +583,10 @@ test('a second sync on the same day replaces the spot price', async () => {
   usd['coingecko:ethereum'] = 3000
   await run('2026-09-20', { native: eth }, up, 13)
   usd['coingecko:ethereum'] = 2500
-  expect(await prices('coingecko:ethereum')).toEqual([{ day: '2026-09-20', usd: 3000 }])
+  expect((await prices('coingecko:ethereum')).slice(-2)).toEqual([
+    { day: '2026-09-19', usd: 1500 },
+    { day: '2026-09-20', usd: 3000 },
+  ])
 })
 
 test('a coin the chart does not know is asked once per app run and ends no lane', async () => {
@@ -515,7 +598,7 @@ test('a coin the chart does not know is asked once per app run and ends no lane'
   await run('2026-09-21', {}, up, 13)
   expect(charts.filter((path) => path.includes('unlisted'))).toHaveLength(1)
   expect(await prices('coingecko:unlisted')).toEqual([])
-  expect(await prices('coingecko:ethereum')).toHaveLength(4)
+  expect(await prices('coingecko:ethereum')).toHaveLength(366)
 })
 
 test('past days of a run whose write failed are asked again', async () => {
@@ -527,30 +610,54 @@ test('past days of a run whose write failed are asked again', async () => {
   db.write = write
   await run('2026-09-24', { native: eth }, up, 13)
   expect(charts).toHaveLength(2)
-  expect(await prices('coingecko:ethereum')).toHaveLength(5)
+  expect(await prices('coingecko:ethereum')).toHaveLength(366)
 })
 
 test('days without a sync get their prices backfilled once, only while the asset was held', async () => {
   const { run, prices, charts } = await open()
   await run('2026-09-20', { native: eth, tokens: { [usdc]: 1_500_000n } })
   await run('2026-09-21', { native: eth })
-  expect(charts).toEqual([])
+  expect(charts).toEqual([
+    asking('coingecko:usd-coin', '2025-09-21', '2026-09-19'),
+    asking('coingecko:ethereum', '2025-09-21', '2026-09-19'),
+  ])
 
   await run('2026-09-24', { native: eth })
-  expect(charts).toEqual([
-    `/chart/coingecko:ethereum?start=${Date.parse('2026-09-22T12:00:00Z') / 1000}&span=2&period=1d`,
-  ])
-  expect(await prices('coingecko:ethereum')).toEqual([
+  expect(charts.slice(2)).toEqual([asking('coingecko:ethereum', '2026-09-22', '2026-09-23')])
+  expect((await prices('coingecko:ethereum')).slice(-5)).toEqual([
     { day: '2026-09-20', usd: 2500 },
     { day: '2026-09-21', usd: 2500 },
     { day: '2026-09-22', usd: 1250 },
     { day: '2026-09-23', usd: 1250 },
     { day: '2026-09-24', usd: 2500 },
   ])
-  expect(await prices('coingecko:usd-coin')).toEqual([{ day: '2026-09-20', usd: 1 }])
+  expect((await prices('coingecko:usd-coin')).at(-1)).toEqual({ day: '2026-09-20', usd: 1 })
 
   await run('2026-09-25', { native: eth })
-  expect(charts).toHaveLength(1)
+  expect(charts).toHaveLength(3)
+})
+
+test('a coin held now is priced a year back in one request, the rates with it, a sold coin and cash only while held', async () => {
+  const { db, run, move, prices, rates, charts } = await open()
+  const exchange = await createManualAccount(db, 'w1', 'Kraken')
+  await move(exchange.id, 'coingecko:usd-coin', '2026-09-01', eth)
+  await move(exchange.id, 'coingecko:usd-coin', '2026-09-03', -eth)
+  await move(exchange.id, 'fiat:GBP', '2026-09-10', 100n)
+  await run('2026-09-21', {})
+  expect(charts).toEqual([asking('coingecko:usd-coin', '2026-09-01', '2026-09-02')])
+  expect(await prices('fiat:EUR')).toHaveLength(21)
+
+  await move(exchange.id, 'coingecko:ethereum', '2026-09-20', eth)
+  await run('2026-09-21', {}, up, 13)
+  await run('2026-09-21', {}, up, 14)
+  expect(charts.slice(1)).toEqual([asking('coingecko:ethereum', '2025-09-21', '2026-09-20')])
+  expect(rates.filter((path) => path.includes('..') && path.includes('EUR')).slice(1)).toEqual([
+    '/2025-09-21..2026-08-31?base=EUR&symbols=USD',
+  ])
+  expect(await prices('coingecko:ethereum')).toHaveLength(366)
+  expect(await prices('fiat:EUR')).toHaveLength(366)
+  expect(await prices('coingecko:usd-coin')).toHaveLength(2)
+  expect(await prices('fiat:GBP')).toHaveLength(12)
 })
 
 test('a day the chart never fills is asked once per app run', async () => {
@@ -559,7 +666,7 @@ test('a day the chart never fills is asked once per app run', async () => {
   holes.push('2026-09-22')
   await run('2026-09-24', { native: eth })
   expect(charts).toHaveLength(1)
-  expect((await prices('coingecko:ethereum')).map(({ day }) => day)).toEqual([
+  expect((await prices('coingecko:ethereum')).map(({ day }) => day).slice(-4)).toEqual([
     '2026-09-20',
     '2026-09-21',
     '2026-09-23',
@@ -571,9 +678,7 @@ test('a day the chart never fills is asked once per app run', async () => {
   restart()
   await run('2026-09-25', { native: eth }, up, 13)
   await run('2026-09-25', { native: eth }, up, 14)
-  expect(charts.slice(1)).toEqual([
-    `/chart/coingecko:ethereum?start=${Date.parse('2026-09-22T12:00:00Z') / 1000}&span=1&period=1d`,
-  ])
+  expect(charts.slice(1)).toEqual([asking('coingecko:ethereum', '2026-09-22', '2026-09-22')])
 })
 
 test('a token outside the top coins by market cap is never tracked', async () => {
@@ -600,7 +705,7 @@ test('an unchanged holding writes no row, a changed one a new row, a vanished on
   ])
 })
 
-test('a coin held only through movements is priced like a typed one, from its first held day', async () => {
+test('a coin held only through movements is priced like a typed one', async () => {
   const { db, run, move, prices, charts } = await open()
   await db.write(q.deleteFrom('account'))
   const exchange = await createManualAccount(db, 'w1', 'Kraken')
@@ -608,12 +713,11 @@ test('a coin held only through movements is priced like a typed one, from its fi
   await move(exchange.id, ether, '2026-09-18', eth)
   await run('2026-09-21', {})
   await run('2026-09-24', {})
-  const noon = (day: string) => Date.parse(`${day}T12:00:00Z`) / 1000
   expect(charts).toEqual([
-    `/chart/${ether}?start=${noon('2026-09-18')}&span=3&period=1d`,
-    `/chart/${ether}?start=${noon('2026-09-22')}&span=2&period=1d`,
+    asking(ether, '2025-09-21', '2026-09-20'),
+    asking(ether, '2026-09-22', '2026-09-23'),
   ])
-  expect(await prices(ether)).toEqual([
+  expect((await prices(ether)).slice(-7)).toEqual([
     { day: '2026-09-18', usd: 1250 },
     { day: '2026-09-19', usd: 1250 },
     { day: '2026-09-20', usd: 1250 },
@@ -707,13 +811,13 @@ test('a limited chain fails the whole sync with the reason, zeroes nothing, and 
   expect(refused).toEqual(['publicnode'])
 })
 
-test('a limited price source is asked once, the run still lands, and the next one fills the days', async () => {
+test('a limited price source is asked once and fails the run, and the next one fills the days', async () => {
   const { db, run, move, prices, refusing, refused } = await open()
   const exchange = await createManualAccount(db, 'w1', 'Kraken')
   await move(exchange.id, 'coingecko:ethereum', '2020-01-01', eth)
   refusing.add('llama')
-  await run('2026-09-21', {})
-  expect((await settings(db)).syncedAt).toBe(Date.parse('2026-09-21T12:00:00Z'))
+  await expect(run('2026-09-21', {})).rejects.toThrow('DefiLlama is limiting requests.')
+  expect((await settings(db)).syncedAt).toBeNull()
   expect(await prices('coingecko:ethereum')).toEqual([])
   expect(refused).toEqual(['llama'])
 
@@ -744,15 +848,37 @@ test('one unreachable chain fails the whole sync and writes nothing', async () =
   expect((await settings(db)).syncedAt).toBeNull()
 })
 
-test('the token list carries every top coin, ranked, and manual holdings are priced without any address', async () => {
-  const { db, run, prices } = await open()
-  await db.write(q.deleteFrom('account'))
-  const manual = await createManualAccount(db, 'w1', 'Coinbase')
-  await run('2026-09-20', {})
+test('the token list carries every top coin, ranked, and two callers share one load', async () => {
+  const { db, fetch, listings } = await open()
+  const now = Date.parse('2026-09-20T12:00:00Z')
+  const [first, second] = await Promise.all([tokens(db, fetch, now), tokens(db, fetch, now)])
+  expect(second).toEqual(first)
+  expect(listings.calls).toBe(6)
   expect((await db.read(listed)).map(({ id }) => id)).toEqual([
     'coingecko:ethereum',
     'coingecko:usd-coin',
   ])
+})
+
+test('two callers share one failed load, and a later run asks again', async () => {
+  const { db, fetch, run, listings, refusing } = await open()
+  const now = Date.parse('2026-09-20T12:00:00Z')
+  refusing.add('coingecko')
+  const load = () => tokens(db, fetch, now).catch((error: Error) => error.message)
+  expect(await Promise.all([load(), load()])).toEqual([unlisted, unlisted])
+  expect(listings.calls).toBe(1)
+  refusing.delete('coingecko')
+  await run('2026-09-20', { native: eth })
+  expect(listings.calls).toBe(7)
+})
+
+test('manual holdings are priced without any address, and the token list is never asked for', async () => {
+  const { db, fetch, run, prices, listings } = await open()
+  await db.write(q.deleteFrom('account'))
+  const manual = await createManualAccount(db, 'w1', 'Coinbase')
+  await run('2026-09-20', {})
+  expect(listings.calls).toBe(0)
+  await tokens(db, fetch, Date.parse('2026-09-20T12:00:00Z'))
 
   await setHolding(
     db,
@@ -763,7 +889,7 @@ test('the token list carries every top coin, ranked, and manual holdings are pri
     Date.parse('2026-09-20T12:00:00Z'),
   )
   await run('2026-09-21', {})
-  expect(await prices('coingecko:ethereum')).toEqual([
+  expect((await prices('coingecko:ethereum')).slice(-2)).toEqual([
     { day: '2026-09-20', usd: 1250 },
     { day: '2026-09-21', usd: 2500 },
   ])

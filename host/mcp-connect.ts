@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Link } from '../src/data/host.ts'
+import { handoffs, type Link } from '../src/data/host.ts'
 
 const name = 'garner-dev'
 
@@ -48,6 +48,11 @@ const state = async (app: App, url: string, connect: boolean): Promise<Link['sta
   if (app.url() === url) return 'connected'
   if (!connect) return 'missing'
   return (await app.connect(url)) && app.url() === url ? 'connected' : 'failed'
+}
+
+export async function handoff(url: string) {
+  if (!handoffs.some((prefix) => url.startsWith(prefix))) throw new Error('Not a link to an AI app')
+  if (!(await cli('open', url))) throw new Error('No app opened the link')
 }
 
 export const links = (url: string, connect: boolean): Promise<Link[]> =>

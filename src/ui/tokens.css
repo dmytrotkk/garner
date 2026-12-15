@@ -2,12 +2,19 @@
 @import "./charts/charts.css";
 @import "./hues.css";
 @import "./glass.css";
+@import "./headline.css";
 @import "./mesh-card.css";
 @import "./scan.css";
+@import "./discover.css";
+@import "./months.css";
 @import "./match.css";
 @import "./notices.css";
 @import "./drop.css";
-@import "./update.css";
+@import "./sidebar-card.css";
+@import "./paper.css";
+@import "./keycap.css";
+@import "./rows.css";
+@import "./tiles.css";
 
 @utility fluid {
   transition-property: width, background-color, color, border-color;
@@ -36,6 +43,7 @@
   --color-sidebar: light-dark(#efefef, #282828);
   --color-surface: light-dark(#fdfdfd, #252525);
   --color-field: light-dark(#fdfdfd, #161616);
+  --color-paper: light-dark(#fffdf8, #d9d4ca);
   --color-knob: light-dark(#fdfdfd, rgb(255 255 255 / 0.85));
   --color-fill: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.078));
   --color-line: light-dark(#e6e6e6, rgb(255 255 255 / 0.098));
@@ -68,6 +76,7 @@
   --font-weight-medium: 500;
 
   --radius-chip: 4px;
+  --radius-thumb: 6px;
   --radius-control: 8px;
   --radius-surface: 12px;
   --radius-tile: 30%;
@@ -83,6 +92,13 @@
   --blur-bar: 8px;
 
   --animate-reveal: reveal 900ms cubic-bezier(0.2, 0, 0, 1) both;
+  --animate-spin: spin 1200ms linear infinite;
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 
   @keyframes reveal {
     from {
@@ -140,7 +156,7 @@
     scrollbar-color: var(--color-shade) transparent;
   }
 
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-ink;
+  :focus {
+    @apply outline-none;
   }
 }

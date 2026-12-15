@@ -56,6 +56,14 @@ const entry = (row: Partial<Schema['entry']> = {}) =>
     memo: 'Cafe Lisboa',
     ...row,
   })
+const word = (row: Partial<Schema['billing']> = {}) =>
+  q.insertInto('billing').values({
+    accountId: manual.id,
+    ref: 'row:1',
+    billed: 'month',
+    source: 'user',
+    ...row,
+  })
 const kept = (row: Partial<Schema['import']> = {}) =>
   q.insertInto('import').values({
     id: 'i1',
@@ -89,13 +97,19 @@ async function open() {
   return db
 }
 
-test('deleting an account deletes its balances, its entries and the decisions that name it', async () => {
+test('deleting an account deletes its balances, its entries, its words and the decisions that name it', async () => {
   const db = await open()
-  await db.write(balance('1'), entry({ accountId: evm.id }), decision(evm.id))
+  await db.write(
+    balance('1'),
+    entry({ accountId: evm.id }),
+    word({ accountId: evm.id }),
+    decision(evm.id),
+  )
   await db.write(q.deleteFrom('account').where('id', '=', evm.id))
   expect(await db.read(q.selectFrom('balance').selectAll())).toEqual([])
   expect(await db.read(q.selectFrom('entry').selectAll())).toEqual([])
   expect(await db.read(q.selectFrom('decision').selectAll())).toEqual([])
+  expect(await db.read(q.selectFrom('billing').selectAll())).toEqual([])
 })
 
 test('accepts an overdrawn fiat balance, legs of every kind, an import and both decisions, and never the same leg twice', async () => {
@@ -158,6 +172,16 @@ test.each([
   ['untrimmed memo', entry({ memo: ' Cafe' })],
   ['empty peer', entry({ peer: '' })],
   ['untrimmed peer', entry({ peer: 'PT50 ' })],
+  ['leg paid at time zero', entry({ paidAt: 0 })],
+  ['word without a ref', word({ ref: '' })],
+  ['word of an unknown account', word({ accountId: 'a9' })],
+  ['empty word', word({ billed: '' as never })],
+  ['user word that says nothing', word({ billed: null })],
+  ['word from an unknown source', word({ source: 'bot' as never })],
+  ['cancel on an impossible day', word({ cancelledOn: '2026-02-30' })],
+  ['cancel by the AI', word({ cancelledOn: '2026-02-28', source: 'ai' })],
+  ['cancel of a one-off', word({ billed: 'once', cancelledOn: '2026-02-28' })],
+  ['cancel without a period', word({ billed: null, cancelledOn: '2026-02-28', source: 'ai' })],
   ['import without a name', kept({ name: '' })],
   ['import without content', kept({ raw: '' })],
   ['tickers that are not an object', kept({ tickers: '[]' })],
@@ -348,4 +372,32 @@ test('migration 17 gives every account a palette and an emblem, each its own wit
   const own = rows.filter(({ institutionId }) => institutionId === 'w1')
   expect(new Set(own.map(({ palette }) => palette)).size).toBe(3)
   expect(new Set(own.map(({ emblem }) => emblem)).size).toBe(3)
+})
+
+test('migration 18 keeps every entry without a purchase time and takes every word the app can say', async () => {
+  const db = createDb(fresh())
+  await db.migrate(migrations.slice(0, 18))
+  await db.write(
+    q.insertInto('institution').values(institution('w1', 'main')),
+    account(manual),
+    asset(euro),
+    entry(),
+  )
+  await db.migrate(migrations)
+  expect(await db.read(q.selectFrom('entry').selectAll())).toMatchObject([
+    { time: noon, paidAt: null, memo: 'Cafe Lisboa' },
+  ])
+  await db.write(
+    entry({ leg: 'fee', kind: 'fee', quantity: '-1', paidAt: noon - 1 }),
+    word({ ref: 'row:1', cancelledOn: '2028-02-29' }),
+    word({ ref: 'row:2', billed: 'once' }),
+    word({ ref: 'row:3', billed: 'year', source: 'ai' }),
+    word({ ref: 'row:4', billed: null, source: 'ai' }),
+  )
+  expect(await db.read(q.selectFrom('billing').select('billed').orderBy('ref'))).toEqual([
+    { billed: 'month' },
+    { billed: 'once' },
+    { billed: 'year' },
+    { billed: null },
+  ])
 })

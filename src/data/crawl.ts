@@ -3,7 +3,7 @@ import type { Db } from './db.ts'
 import type { Hit, Touch, Tx } from './explorer.ts'
 import { bind, type CrawlRow, type DeploymentId, q, type TouchRow, type TxRow } from './schema.ts'
 
-export type Balances = Readonly<Record<DeploymentId, string>>
+type Balances = Readonly<Record<DeploymentId, string>>
 
 type Place = { accountId: string; chain: number }
 

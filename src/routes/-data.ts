@@ -1,7 +1,7 @@
 import { getRouteApi, useRouter } from '@tanstack/react-router'
 import { cancel } from '../data/discovery.ts'
 import { routescan } from '../data/explorers/routescan.ts'
-import { refresh } from '../data/refresh.ts'
+import { fail, refresh } from '../data/refresh.ts'
 import { type Currency, setCurrency, setSetting } from '../data/settings.ts'
 
 export const root = getRouteApi('__root__')
@@ -29,7 +29,11 @@ export function useSettings() {
     },
     currency: async (value: Currency) => {
       if (value === currency) return
-      await setCurrency(db, fetch, value)
+      try {
+        await setCurrency(db, fetch, value)
+      } catch (error) {
+        return fail(error, value)
+      }
       await router.invalidate()
       if (value !== 'USD') sync()
     },

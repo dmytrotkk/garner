@@ -5,7 +5,7 @@ How AI plugs into garner. Decided 2026-09-23 against the MCP 2026-07-28 specific
 ## Principles
 
 1. Tools are the only door. The model never sees SQL, code or files. It gets a closed set of named tools with typed inputs and outputs, the same functions the UI calls.
-2. The host stays dumb. It carries bytes to the registry (an HTTP endpoint in the bun dev host, a line relay on the desktop) and registers the app in the clients (`links`, `address`). The chat runner adds a typed `spawn` when it lands. Tools, masking, the MCP server, the runner and the chat are portable TypeScript in the bundle.
+2. The host stays dumb. It carries bytes to the registry (an HTTP endpoint in the bun dev host, a line relay on the desktop), registers the app in the clients (`links`, `address`) and opens a client with a prompt typed in (`handoff`). The chat runner adds a typed `spawn` when it lands. Tools, masking, the MCP server, the runner and the chat are portable TypeScript in the bundle.
 3. One privacy boundary. Addresses never cross to a model in either direction. Masking is one module applied where data leaves the app, and a leak is a failing test. Bank text is not masked: it reaches a model only through `categorize` (see "Bank text").
 4. Everything the AI does is visible. Each tool call renders as a card, writes ask through the same dialogs the UI uses, and the UI refreshes after every write.
 5. No keys. The in-app chat runs through the Claude Code sign-in already on the machine. External clients bring their own model.
@@ -69,8 +69,8 @@ Decided and built 2026-10-05, step 23 of `foundation.md`, merchants added 2026-1
 
 The flow:
 
-1. An import brings movements with no category. Home, Fiat, and the institution and account pages that hold imports show a `Notice` at the bottom of the page, every string as short as it can be: "120 movements to categorize", the prompt to copy, Copy prompt.
-2. The user pastes the prompt into Claude Desktop, Claude Code, Codex or the ChatGPT desktop app: "Categorize my movements in Garner until its categorize tool says done."
+1. An import brings movements with no category. Home, Fiat, and the institution and account pages that hold imports show a `Notice` at the bottom of the page, every string as short as it can be: "Let your AI app categorize 120 movements" (`pending`: movements no one has answered for yet, without transfers paired between own accounts; a payee that only misses its merchant does not bring the notice up, but a run still asks for it), one line, and Open in for the connected apps (see Open in) beside Copy prompt for any other.
+2. The app opens with the prompt typed in, or the user pastes it into any other app that has the server: "Categorize my movements in Garner until its categorize tool says done." The user presses send.
 3. The agent calls `categorize` until it says done. Every call is a write, so the app refreshes and the rows fill, the AI's categories in `dim`, linked rows showing their merchant.
 4. The user reviews in Categories: change a rule (it becomes theirs), remove one (it is asked again), edit or remove a merchant, remove all AI answers.
 
@@ -95,17 +95,17 @@ The description, under Claude Code's 4,096 characters (2,048 before its 2.1.296)
 
 Annotations: `idempotentHint` and `destructiveHint: false`, the last also on `add_institution` and `add_account`, since MCP reads a write tool without it as destructive. Every tool is closed world (`openWorldHint: false`, set once in `tool()`, since MCP defaults to open world) except `update_settings` and `sync`, which reach the providers.
 
-Not used, as of 2026-10-05: MCP prompts (none in Codex, unreliable for local servers in Claude Desktop), elicitation (hangs in Claude Desktop and Cowork), sampling (deprecated in 2026-07-28), tasks (for work the server runs itself), MCP Apps cards (none in Claude Code), the skills extension (in SDK 2.4, not in Claude Desktop, Claude Code or Codex yet).
+Not used, rechecked 2026-12-09: MCP prompts (none in Codex, unreliable for local servers in Claude Desktop); elicitation (generally available in Claude since 2026-11-24, yet still declined in the Desktop app's local Code sessions and never offered to a `.mcpb`, and auto-rejected under Codex's granular approval policy); sampling (deprecated in 2026-07-28); tasks (Claude Code only, from 2.1.304, and for work the server runs itself); MCP Apps cards (none in Claude Code); skills over MCP (Claude Code 2.1.331 and later in beta, interactive sessions only, for servers added at user scope, on by default for Pro, Max and Ultra logins, never for a `.mcpb` or `claude_desktop_config.json`, and not documented for Codex or ChatGPT). A `garner:categorize` skill would only shorten a prompt that is already one sentence, in one client, so Open in carries the prompt instead.
 
 Later, without rework:
 
 - Local models: the app feeds `queue` to Ollama, LM Studio or Apple's `fm` with a JSON schema and saves what `accept` returns with the same insert as `categorize`, as `ai`. No MCP, no schema change. The on-device model is weak on Portuguese bank text, so it is a first pass where declining is a valid answer.
-- Recurring payments and subscriptions: a pure function over movements grouped by the same party, cadence and amount; only the user's verdict stored, keyed by party, with its source. If a model labels them, a second tool copies this contract (items, answers, skipped, left, next) and a second `Notice` reads its own queue. A shared jobs layer waits for that second tool.
+- Subscriptions (`ledger.md`, Subscriptions; step 31d): dates find the recurring charges, and a second tool, `find_subscriptions`, asks how the charges they cannot settle are billed. It copies this contract (items, answers, skipped, left, next) and a second `Notice` reads its own queue. An answer is kept on the one charge it was given for, not on its party, since a party can hold several subscriptions. A shared jobs layer waits for that second tool.
 - The agent may later read and reassign single movements and notes; v1 is `categorize` only (decided 2026-10-05).
 
 ## Server `src/ai/server.ts`
 
-- One factory, `server(ctx, sources, changed)`, builds the `McpServer` over the registry. `sources` is what differs per host: where the card HTML comes from and how a logo is loaded. `changed` runs after every write tool.
+- One factory, `server(ctx, sources, changed)`, builds the `McpServer` over the registry. `sources` is what differs per host: where the card HTML comes from and how a logo is loaded. `changed` runs after every write tool, a failed one too, since a failed sync has stored what it read.
 - Desktop: `src/ai/serve.ts` takes the relay frames (`open`, `line`, `close`) and gives each connection a transport and `serveStdio`. One instance is pinned to the connection, for a 2025 client and a 2026-07-28 client alike. A line that is not a message goes to the transport's error handler and the connection stays up.
 - Dev host: `createMcpHandler` with `responseMode: 'json'` in `host/vite.ts`, the factory per request, nothing held between requests. The secret is a file, `data/mcp-token`, created once by the host; it reaches the page only inside `address()`, the URL Settings offers to copy, and never a model. The endpoint skips the same-origin check and requires it in the URL, `/host/mcp/<token>`.
 - `changes(listener)`, exported by the http host and subscribed once in `main.tsx`, is the dev host's write channel: `/host/events` emits `write` after every write tool and the router is invalidated. On the desktop the registry runs in the page and invalidates it directly.
@@ -119,7 +119,9 @@ Desktop, `src-tauri/src/connect.rs`: the target is this binary with the argument
 
 Dev host, `host/mcp-connect.ts`: Claude Code and Codex over HTTP under the name `garner-dev`. Claude Desktop is not offered there, since it only takes stdio.
 
-`links` and `address` are Host port methods and `links` returns one `Link` per installed app, so the Settings row never parses text. The bundle is not signed: an unmanaged Claude Desktop installs it as is, a managed one that requires signatures refuses it.
+`links` and `address` are Host port methods and `links` returns one `Link` per installed app, so the Settings row never parses text.
+
+Open in (2026-12-09, Dmytro, after checking each link opens its app with the prompt typed in): each client has a link that opens it with a prompt in the composer, never sent, so the user still presses send. `targets` in `src/routes/-connect.tsx` pairs each `Link` app with its name and link: Claude Desktop is Claude, `claude://claude.ai/new?q=`, a new chat, where the `.mcpb` serves; Codex is ChatGPT, `codex://new?prompt=`, a new chat in the ChatGPT desktop app, which reads Codex's config in its local chats; Claude Code is `claude-cli://open?q=`, a new terminal session. Not `claude://code/new`: it asks to confirm its folder on every open, and the Code tab already gets the server from the Claude Code entry. `handoffTo` appends the prompt with `encodeURIComponent`, so a space is `%20`, the form checked on device; the prompt is a constant, and nothing from the database goes in a link. The Host port's `handoff(url)` takes `Handoff`, a link that starts with one of the three prefixes in `handoffs` (`src/data/host.ts`); both hosts check the prefix again and run `open` (`handoff` in `connect.rs` and `mcp-connect.ts`), so the page cannot open anything else, and they fail when no app takes the link: ChatGPT.app may be missing while the Codex CLI is installed, and Claude Code registers its handler only after the user sends something in an interactive session. The notice reads the links once per session and only while it shows (`useTargets`), Settings' Connect refreshes them, and only `connected` apps get a button. The bundle is not signed: an unmanaged Claude Desktop installs it as is, a managed one that requires signatures refuses it.
 
 Lessons kept from the bridge that D2 removed: a stdio bridge that registered the tools once at start made Claude Desktop reject a `portfolio` result when the output schema gained a field, so nothing between a client and the registry may hold a snapshot. Editing `claude_desktop_config.json` was tried before the bundle and dropped: the running app rewrites that file from memory whenever it saves a preference, and it clobbered our entry within minutes.
 
@@ -177,7 +179,7 @@ A read tool can point at a `ui://` resource, an HTML page the client renders in 
 
 ## Steps
 
-Built: the registry and mask (migration 4) and the server and Settings (2026-09-23), `holdings` folded into `portfolio` (step 15 of `foundation.md`), the desktop relay with connect in Rust (D2), the bank text rule (step 19) and its test (2026-10-05), and Categorize with merchants (step 23, 2026-10-05 and 2026-10-06, waiting on one real run from Dmytro's AI app). Next, in order (reordered 2026-10-05):
+Built: the registry and mask (migration 4) and the server and Settings (2026-09-23), `holdings` folded into `portfolio` (step 15 of `foundation.md`), the desktop relay with connect in Rust (D2), the bank text rule (step 19) and its test (2026-10-05), and Categorize with merchants (step 23, 2026-10-05 and 2026-10-06, waiting on one real run from Dmytro's AI app), and Open in (step 23w, 2026-12-09). Next, in order (reordered 2026-10-05):
 
 1. Chat: one new migration (`conversation`, `message`), the runner, `confirm`, the chat route, the palette entry. About 500 lines plus UI. Checkpoint: in-app chat with confirmations.
 2. Codex runner, dashboards, the local model runner over the categorize queue, recurring payments.

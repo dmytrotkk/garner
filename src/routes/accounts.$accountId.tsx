@@ -47,6 +47,7 @@ export const Route = createFileRoute('/accounts/$accountId')({
 
 const chained: readonly Column<Position>[] = [asset, chain, ...placed]
 const manual: readonly Column<Position>[] = [asset, ...placed]
+
 function AccountPage() {
   const { institution, account, covered, included, read, context, ...listing } =
     Route.useLoaderData()

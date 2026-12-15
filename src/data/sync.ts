@@ -1,5 +1,6 @@
 import { sql } from 'kysely'
 import { backfill } from './backfill.ts'
+import type { Coin } from './coingecko.ts'
 import type { Db } from './db.ts'
 import { decimals, holdings } from './evm.ts'
 import { usdPer } from './frankfurter.ts'
@@ -8,6 +9,7 @@ import { ledger } from './ledger.ts'
 import { prices } from './llama.ts'
 import {
   type Asset,
+  type AssetId,
   addAssets,
   bind,
   type CanonicalId,
@@ -45,7 +47,8 @@ export async function sync(db: Db, fetch: Fetch, now = new Date()): Promise<void
   const accounts = await db.read(q.selectFrom('account').select(['id', 'address']))
   if (!accounts.length) return
 
-  const byAsset = await tokens(db, fetch, time)
+  const onChain = accounts.some(({ address }) => address)
+  const byAsset = onChain ? await tokens(db, fetch, time) : new Map<AssetId, Coin>()
   const canonical = new Map(
     (await db.read(q.selectFrom('asset').select(['id', 'canonical']))).map((asset) => [
       asset.id,
@@ -86,21 +89,28 @@ export async function sync(db: Db, fetch: Fetch, now = new Date()): Promise<void
   )
   const { currency } = await settings(db)
   const fiats = [currency, rule.currency].filter((code) => code !== 'USD').map(fiat)
-  const rated = fiats.map(({ canonical }) => canonical)
+  const rated: CanonicalId[] = fiats.map(({ canonical }) => canonical)
   const priced = [
     ...new Set([
       ...rated,
       ...[...nonzero, ...held].flatMap(({ assetId }) => canonical.get(assetId) ?? []),
     ]),
   ]
+  const failures: unknown[] = []
   const [spot, latest, past] = await Promise.all([
-    prices(fetch, priced).catch(() => new Map<CanonicalId, number>()),
+    prices(fetch, priced).catch((error) => {
+      failures.push(error)
+      return new Map<CanonicalId, number>()
+    }),
     Promise.all(
       priced.flatMap((assetId) =>
         assetId.startsWith('fiat:')
           ? usdPer(fetch, assetId.slice('fiat:'.length), day).then(
               ([published, usd]) => [{ assetId, day: published, usd }],
-              () => [],
+              (error) => {
+                if (rated.includes(assetId)) failures.push(error)
+                return []
+              },
             )
           : [],
       ),
@@ -115,6 +125,7 @@ export async function sync(db: Db, fetch: Fetch, now = new Date()): Promise<void
       ...latest.flat(),
       ...past,
     ]),
-    setSetting('syncedAt', time, time),
+    ...(failures.length ? [] : [setSetting('syncedAt', time, time)]),
   )
+  if (failures.length) throw failures[0]
 }

@@ -3,7 +3,8 @@ import type { Assignable, CategoryRow, MerchantRow, RuleRow } from '../data/cate
 import type { Proposal } from '../data/flows.ts'
 import type { Identity, Movement, MovementKey } from '../data/ledger.ts'
 import type { AccountView, InstitutionView, Position } from '../data/portfolio.ts'
-import type { Account, Address, Institution, ManualAccount } from '../data/schema.ts'
+import type { Account, Address, Day, Institution, ManualAccount } from '../data/schema.ts'
+import type { Period } from '../data/streams.ts'
 import type { LegKey } from '../data/transfers.ts'
 
 export type ManualView = Extract<AccountView, { kind: 'manual' }>
@@ -26,6 +27,15 @@ export type Prompt =
     }
   | { kind: 'remove-import'; file: { id: string; name: string } }
   | { kind: 'categorize'; movement: Assignable; title: string; party: string; chosen: boolean }
+  | { kind: 'recurring'; movement: MovementKey; title: string }
+  | {
+      kind: 'period'
+      movement: MovementKey
+      title: string
+      period: Period
+      cancelledOn: Day | null
+    }
+  | { kind: 'cancelled'; movement: MovementKey; title: string; period: Period }
   | { kind: 'note'; movement: MovementKey; title: string; note: string | null }
   | { kind: 'add-category' }
   | { kind: 'edit-category' | 'remove-category'; category: CategoryRow }
@@ -39,6 +49,7 @@ export type Prompt =
     }
   | { kind: 'pair'; proposal: Proposal }
   | { kind: 'decide'; key: LegKey; title: string; action: 'Not a transfer' | 'Unpair' | 'Undo' }
+  | { kind: 'route'; from: string; to: string; action: 'Save route' | 'Forget route' }
   | { kind: 'add-merchant' }
   | { kind: 'edit-merchant' | 'remove-merchant'; merchant: MerchantRow }
   | { kind: 'clear-ai'; rules: number; merchants: number }

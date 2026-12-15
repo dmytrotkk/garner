@@ -73,7 +73,8 @@ fn main() {
             mcp::mcp_reply,
             menu::menu,
             connect::links,
-            connect::address
+            connect::address,
+            connect::handoff
         ])
         .setup(|app| {
             let data = app.path().app_data_dir()?;

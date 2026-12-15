@@ -21,6 +21,7 @@ import {
   q,
   scale,
 } from './schema.ts'
+import { currencies, fiat } from './settings.ts'
 
 const held = q
   .selectFrom('balance')
@@ -160,9 +161,11 @@ export async function setHolding(
   const [token] = await db.read(
     q.selectFrom('token').select(['symbol', 'name']).where('id', '=', assetId),
   )
-  if (!token) await exists(db, 'asset', assetId)
+  const cash = currencies.find((currency) => assetId === `fiat:${currency}`)
+  const asset = cash ? fiat(cash) : token && coin(assetId, token.symbol.toUpperCase(), token.name)
+  if (!asset) await exists(db, 'asset', assetId)
   await db.write(
-    ...(token ? [addAssets(coin(assetId, token.symbol.toUpperCase(), token.name))] : []),
+    ...(asset ? [addAssets(asset)] : []),
     holding(accountId, assetId, quantity, at),
     ...(at < now ? [holding(accountId, assetId, quantity, now)] : []),
   )

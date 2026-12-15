@@ -14,10 +14,10 @@ import {
 } from '../core/format.ts'
 import type { CategoryIcon } from '../data/categories.ts'
 import type { Db } from '../data/db.ts'
-import { type Movement, movements, type Scope } from '../data/ledger.ts'
+import { type Movement, movements, paired, type Scope } from '../data/ledger.ts'
 import type { MerchantKind } from '../data/merchants.ts'
-import { monthOf, scale } from '../data/schema.ts'
-import { internal, months } from '../data/spending.ts'
+import { dayOf, monthOf, scale } from '../data/schema.ts'
+import { feeOf, filed, internal, months } from '../data/spending.ts'
 import { peer } from '../data/transfers.ts'
 import { Card } from '../ui/card.tsx'
 import { BlendChart } from '../ui/charts/blend.tsx'
@@ -31,21 +31,20 @@ import { Assigned, hues, icons, kindIcons } from './-categories.tsx'
 import { movementCommands } from './-commands.tsx'
 import { root } from './-data.ts'
 import { Money, sum } from './-money.tsx'
+import { startOf, trailing } from './-tile.tsx'
 
 export async function listed(db: Db, scope: Scope) {
   const rows = await movements(db, scope)
   return { rows, ...(await months(db, rows)) }
 }
 
+export const linked = (row: Movement) =>
+  row.kind !== 'trade' && row.identity.state === 'linked' ? row.identity.merchantId : ''
+
 export const kinds = { trade: 'Exchange', fee: 'Fee', income: 'Income', transfer: 'Transfer' }
 
-export function lastMonths() {
-  const now = new Date()
-  return Array.from({ length: 12 }, (_, index) => {
-    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index, 1)
-    return { key: new Date(start).toISOString().slice(0, 7), label: monthShort(start) }
-  })
-}
+export const lastMonths = () =>
+  trailing(dayOf(Date.now()), 12).map((key) => ({ key, label: monthShort(startOf(key)) }))
 
 export const tileOf = (
   merchant: { kind: MerchantKind } | undefined,
@@ -96,16 +95,16 @@ export function recent(
   if (slices.length) return slices
   const since = span[0]?.key ?? ''
   const counts: Record<string, number> = {}
-  let paired = 0
+  let moved = 0
   for (const row of rows) {
     if (row.kind === 'trade' || monthOf(row.time) < since) continue
     if ('categoryId' in row.assignment)
       counts[row.assignment.categoryId] = (counts[row.assignment.categoryId] ?? 0) + 1
-    else if (row.kind === 'transfer' && row.transfer.state === 'paired') paired++
+    else if (paired(row)) moved++
   }
   const counted = sliced(byCategory, counts)
-  return counted.length && paired
-    ? [...counted, { key: 'transfer', label: 'Transfer', hue: 'brass' as const, value: paired }]
+  return counted.length && moved
+    ? [...counted, { key: 'transfer', label: 'Transfer', hue: 'brass' as const, value: moved }]
     : counted
 }
 
@@ -148,20 +147,14 @@ export function Spending({ totals, currency, fit = false }: SpendingProps) {
   )
 }
 
-type Props = Listing & { accounts?: boolean; open?: boolean }
+type Props = Listing & { fees?: Record<string, number>; accounts?: boolean; open?: boolean }
 
-export function Movements({ rows, currency, totals, accounts, open }: Props) {
+export function Movements({ rows, currency, totals, fees, accounts, open }: Props) {
   const { accounts: names, merchants, byCategory } = root.useLoaderData()
   const { columns, group, fold } = useMemo(() => {
     const byMerchant = new Map(merchants.map((merchant) => [merchant.id, merchant]))
-    const categoryOf = (row: Movement) =>
-      row.kind !== 'trade' && 'categoryId' in row.assignment
-        ? byCategory.get(row.assignment.categoryId)
-        : undefined
-    const merchantOf = (row: Movement) =>
-      row.kind !== 'trade' && row.identity.state === 'linked'
-        ? byMerchant.get(row.identity.merchantId)
-        : undefined
+    const categoryOf = (row: Movement) => byCategory.get(filed(row))
+    const merchantOf = (row: Movement) => byMerchant.get(linked(row))
     const text = (row: Movement) => merchantOf(row)?.name ?? row.memo ?? kinds[row.kind]
     const peerOf = (row: Movement) => {
       if (row.kind !== 'transfer') return undefined
@@ -181,6 +174,7 @@ export function Movements({ rows, currency, totals, accounts, open }: Props) {
         <Money value={{ amount, currency }} />
       </span>
     )
+    const charge = (row: Movement) => feeOf(row, categoryOf(row)?.type)?.quantity ?? 0n
     const columns: readonly Column<Movement>[] = [
       {
         id: 'movement',
@@ -230,13 +224,18 @@ export function Movements({ rows, currency, totals, accounts, open }: Props) {
             },
           ]
         : []),
-      {
-        id: 'category',
-        header: 'Category',
-        cell: (row) =>
-          row.kind !== 'trade' && (peerOf(row) ?? <Assigned assignment={row.assignment} plain />),
-        sort: (row) => categoryOf(row)?.name.toLowerCase() ?? '',
-      },
+      ...(fees
+        ? []
+        : [
+            {
+              id: 'category',
+              header: 'Category',
+              cell: (row: Movement) =>
+                row.kind !== 'trade' &&
+                (peerOf(row) ?? <Assigned assignment={row.assignment} plain />),
+              sort: (row: Movement) => categoryOf(row)?.name.toLowerCase() ?? '',
+            },
+          ]),
       {
         id: 'date',
         header: 'Date',
@@ -250,6 +249,17 @@ export function Movements({ rows, currency, totals, accounts, open }: Props) {
           ),
         sort: ({ time }) => time,
       },
+      ...(fees
+        ? [
+            {
+              id: 'fee',
+              header: 'Fee',
+              cell: (row: Movement) => sum(row.assetId, charge(row)),
+              sort: (row: Movement) => units(charge(row), scale),
+              end: true,
+            },
+          ]
+        : []),
       {
         id: 'amount',
         header: 'Amount',
@@ -265,7 +275,7 @@ export function Movements({ rows, currency, totals, accounts, open }: Props) {
       of: ({ time }) => monthOf(time),
       head: (key, inside) => {
         const total = totals[key]
-        const slices = sliced(byCategory, total?.categories ?? {})
+        const slices = fees ? [] : sliced(byCategory, total?.categories ?? {})
         const proposed = inside.filter(
           (row) => row.kind === 'transfer' && row.transfer.state === 'proposed',
         ).length
@@ -274,9 +284,15 @@ export function Movements({ rows, currency, totals, accounts, open }: Props) {
             <span className="flex flex-col gap-0.5">
               <span className="font-medium">{month(Date.parse(`${key}-01`))}</span>
               <span className="flex gap-4">
-                {figure('Spent', total?.spent)}
-                {figure('In', total?.in)}
-                {figure('Out', total?.out)}
+                {fees ? (
+                  figure('Fees', fees[key])
+                ) : (
+                  <>
+                    {figure('Spent', total?.spent)}
+                    {figure('In', total?.in)}
+                    {figure('Out', total?.out)}
+                  </>
+                )}
                 {proposed > 0 && <span className="text-dim">{plural(proposed, 'proposal')}</span>}
               </span>
             </span>
@@ -290,7 +306,7 @@ export function Movements({ rows, currency, totals, accounts, open }: Props) {
       label: (count) => plural(count, 'transfer'),
     }
     return { columns, group, fold }
-  }, [names, merchants, byCategory, accounts, currency, totals])
+  }, [names, merchants, byCategory, accounts, currency, totals, fees])
 
   return (
     <DataTable

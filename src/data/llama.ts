@@ -1,3 +1,4 @@
+import { dayMs } from '../core/format.ts'
 import { z } from '../core/zod.ts'
 import type { Fetch } from './host.ts'
 import { type CanonicalId, type Day, dayOf } from './schema.ts'
@@ -36,7 +37,7 @@ export async function chart(
 ): Promise<[Day, number][]> {
   if (!assetId.startsWith('coingecko:')) return []
   const start = Date.parse(from) / 1000 + 43_200
-  const span = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1
+  const span = (Date.parse(to) - Date.parse(from)) / dayMs + 1
   const path = `/chart/${assetId}?start=${start}&span=${span}&period=1d` as const
   const { coins } = Chart.parse(await fetch('llama', path))
   return (coins[assetId]?.prices ?? []).map(({ timestamp, price }) => [

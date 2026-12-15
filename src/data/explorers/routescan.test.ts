@@ -106,6 +106,7 @@ test('the three lists merge into one touch per transaction, read from the accoun
       },
     ],
     through: 1000,
+    head: 1000,
     more: false,
   })
   const range = `address=${own}&startblock=7&endblock=1000&page=1&offset=1000&sort=asc`
@@ -145,12 +146,14 @@ test('nothing is listed past the settled head', async () => {
   expect(await routescan.list(fetch, 1, own, 1001)).toEqual({
     touches: [],
     through: 1000,
+    head: 1000,
     more: false,
   })
   expect(asked).toHaveLength(1)
   expect(await routescan.list(fetch, 1, own, 1000)).toEqual({
     touches: [],
     through: 1000,
+    head: 1000,
     more: false,
   })
 })

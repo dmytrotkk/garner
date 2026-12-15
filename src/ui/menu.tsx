@@ -6,13 +6,9 @@ import type { SymbolName } from './symbols.ts'
 
 export type Item = Pick<Command, 'id' | 'label' | 'tone' | 'run'>
 
-export type Point = { x: number; y: number }
+type Point = { x: number; y: number }
 export type Entry = { label: string; symbol: SymbolName; separated: boolean }
-export type Native = (
-  entries: readonly Entry[],
-  at: Point,
-  pick: (index: number) => void,
-) => Promise<void>
+type Native = (entries: readonly Entry[], at: Point, pick: (index: number) => void) => Promise<void>
 
 let native: Native | undefined
 
@@ -70,12 +66,12 @@ export function Menu({ trigger, items }: { trigger: ReactElement; items: readonl
       <Base.Trigger render={trigger} />
       <Base.Portal>
         <Base.Positioner align="end" sideOffset={4}>
-          <Base.Popup className="min-w-36 origin-(--transform-origin) rounded-surface border border-line bg-surface p-1 shadow-popover outline-none transition data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-95 motion-safe:data-starting-style:scale-95">
+          <Base.Popup className="min-w-36 origin-(--transform-origin) rounded-surface border border-line bg-surface p-1 shadow-popover transition data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-95 motion-safe:data-starting-style:scale-95">
             {items.map(({ id, label, tone, run }) => (
               <Base.Item
                 key={id}
                 onClick={run}
-                className={`flex h-7 select-none items-center rounded-control px-2 outline-none data-highlighted:bg-fill ${tone === 'negative' ? 'text-negative' : ''}`}
+                className={`flex h-7 select-none items-center rounded-control px-2 data-highlighted:bg-fill ${tone === 'negative' ? 'text-negative' : ''}`}
               >
                 {label}
               </Base.Item>

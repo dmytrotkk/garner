@@ -14,6 +14,10 @@ import {
 const header =
   'type,product,started date,completed date,description,amount,fee,currency,state,balance'
 const clock = /^(\d{4})-(\d{2})-(\d{2}) (\d{1,2}):(\d{2}):(\d{2})$/
+const moment = (cell: string) => {
+  const parts = clock.exec(cell)?.slice(1).map(Number)
+  return parts && instant(parts)
+}
 const kinds: Record<string, Kind> = {
   'card payment': 'transfer',
   'card refund': 'transfer',
@@ -38,7 +42,7 @@ export const revolut: Parser = {
         const [
           type = '',
           label = '',
-          ,
+          started = '',
           completed = '',
           description = '',
           amount = '',
@@ -54,8 +58,8 @@ export const revolut: Parser = {
           return []
         }
         if (state !== 'COMPLETED') throw fail('the state is not known')
-        const parts = clock.exec(completed)?.slice(1).map(Number)
-        if (!parts) throw fail('the completed date is unreadable')
+        const done = moment(completed)
+        if (!done) throw fail('the completed date is unreadable')
         const moved = units(amount, 'amount')
         const charged = units(fee, 'fee')
         const after = units(balance, 'balance')
@@ -67,7 +71,9 @@ export const revolut: Parser = {
         ]
         const memo = description.trim() || null
         const kept = legs.filter(({ amount }) => amount)
-        return [{ label, currency, ...instant(parts), moved, charged, after, legs: kept, memo }]
+        const used = moment(started)?.time ?? 0
+        const paidAt = used > 0 && used <= done.time ? used : null
+        return [{ label, currency, ...done, paidAt, moved, charged, after, legs: kept, memo }]
       })
     const ordered = chain(booked, ({ label, currency, moved, charged, after }) => ({
       series: `${label} ${currency}`,
@@ -76,10 +82,11 @@ export const revolut: Parser = {
     }))
     const key = keyed()
     return {
-      rows: ordered.map(({ label, currency, stamp, time, moved, after, legs, memo }) => ({
+      rows: ordered.map(({ label, currency, stamp, time, paidAt, moved, after, legs, memo }) => ({
         label,
         unit: { fiat: currency },
         time,
+        paidAt,
         ref: key({ label, stamp, unit: currency, amount: moved }),
         legs,
         balance: after,

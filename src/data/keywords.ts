@@ -396,7 +396,7 @@ export const keywords: Readonly<Record<CategoryIcon, readonly string[]>> = {
   tag: [],
 }
 
-export type Suggestion<Item> = { category: Item; why: string }
+type Suggestion<Item> = { category: Item; why: string }
 
 export const suggest = <Item extends { icon: CategoryIcon }>(
   party: string,

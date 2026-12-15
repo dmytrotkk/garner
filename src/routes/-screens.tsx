@@ -1,4 +1,5 @@
 import { type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router'
+import { messageOf } from '../core/format.ts'
 import { Button } from '../ui/button.tsx'
 import { Page } from '../ui/page.tsx'
 import { Sidebar } from '../ui/sidebar.tsx'
@@ -21,7 +22,7 @@ export function Failure({ error, retry }: { error: unknown; retry: () => void })
     <div className="flex h-full flex-1 items-center justify-center bg-canvas p-8">
       <div className="flex max-w-100 flex-col items-start gap-3">
         <h1 className="text-heading">Something went wrong</h1>
-        <p className="text-dim">{error instanceof Error ? error.message : String(error)}</p>
+        <p className="text-dim">{messageOf(error)}</p>
         <Button variant="secondary" size="sm" onClick={retry}>
           Retry
         </Button>

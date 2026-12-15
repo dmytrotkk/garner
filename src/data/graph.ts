@@ -16,9 +16,9 @@ export type Ref =
   | { kind: 'held' }
   | { kind: 'other'; folded: readonly Fold[] }
 
-export type Fold = { ref: Ref; value: number }
+type Fold = { ref: Ref; value: number }
 
-export type Edge = { from: string; to: string; value: number }
+type Edge = { from: string; to: string; value: number }
 
 export type Flow = {
   nodes: readonly { id: string; ref: Ref }[]

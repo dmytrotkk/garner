@@ -7,10 +7,11 @@ import {
 } from '@modelcontextprotocol/server'
 import type { Plugin } from 'vite'
 import { server as mcp } from '../src/ai/server.ts'
+import { messageOf } from '../src/core/format.ts'
 import { createDb } from '../src/data/db.ts'
 import { gate } from '../src/data/gate.ts'
 import { icon } from './icons.ts'
-import { links } from './mcp-connect.ts'
+import { handoff, links } from './mcp-connect.ts'
 import { fetchProvider } from './providers.ts'
 import { sqlite } from './sqlite.ts'
 
@@ -44,6 +45,7 @@ export function host(): Plugin {
         transport: fetchProvider,
         links: (connect: boolean) => links(address(), connect),
         address: async () => address(),
+        handoff,
       }
       const listeners = new Set<ServerResponse>()
       const fetch = gate(fetchProvider)
@@ -95,7 +97,7 @@ export function host(): Plugin {
           res.end(JSON.stringify((await call(...args)) ?? null))
         } catch (error) {
           res.statusCode = 500
-          res.end(error instanceof Error ? error.message : String(error))
+          res.end(messageOf(error))
         }
       })
     },

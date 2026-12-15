@@ -21,6 +21,7 @@ export const http: Host = {
   },
   links: call('links'),
   address: call('address'),
+  handoff: call('handoff'),
 }
 
 export const changes = (listener: () => void) => {

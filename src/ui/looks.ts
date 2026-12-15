@@ -84,6 +84,7 @@ import {
   WavesIcon,
 } from '@hugeicons/core-free-icons'
 import type { Emblem, Palette } from '../data/looks.ts'
+import type { Hue } from './hues.ts'
 import type { IconSvgElement } from './icon.tsx'
 
 export const swatches: Record<Palette, readonly [string, string, string, string]> = {
@@ -112,6 +113,34 @@ export const swatches: Record<Palette, readonly [string, string, string, string]
   tropic: ['#035e7b', '#00b3a4', '#ffd23f', '#ff5d73'],
   neon: ['#1d1858', '#00e0c6', '#2f9bff', '#ff3ec9'],
   steel: ['#1e2a33', '#3f5f73', '#8aa8b8', '#d4b483'],
+}
+
+export const paletteHues: Record<Palette, Hue> = {
+  midnight: 'indigo',
+  cobalt: 'blue',
+  glacier: 'blue',
+  lagoon: 'cyan',
+  aurora: 'teal',
+  jade: 'mint',
+  mint: 'mint',
+  forest: 'green',
+  moss: 'lime',
+  citrus: 'amber',
+  sand: 'brown',
+  copper: 'orange',
+  ember: 'orange',
+  sunset: 'orange',
+  rose: 'rose',
+  berry: 'rose',
+  sakura: 'pink',
+  orchid: 'pink',
+  dusk: 'purple',
+  grape: 'purple',
+  iris: 'indigo',
+  lavender: 'indigo',
+  tropic: 'teal',
+  neon: 'teal',
+  steel: 'blue',
 }
 
 export const emblemIcons: Record<Emblem, IconSvgElement> = {

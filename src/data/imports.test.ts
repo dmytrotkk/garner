@@ -35,6 +35,16 @@ const later = doc('later.csv', [
   row('Current', '2026-01-08 12:00:00', 'Salary', '2000.00', '2893.85'),
   row('Current', '2026-01-09 09:30:00', 'Rent', '-700.00', '2193.85'),
 ])
+const conta = {
+  name: 'conta.xlsx',
+  text: [
+    'HISTÓRICO DE CONTA NÚMERO 12345678901\t\t\t\t',
+    'Moeda:\tEUR',
+    'Tipo:\tConta',
+    'Data Lanc.\tData Valor\tDescrição\tValor\tSaldo',
+    '05-01-2026\t05-01-2026\tSalary\t100\t100',
+  ].join('\n'),
+}
 const cents = (value: number) => BigInt(Math.round(value * 100)) * 10n ** 16n
 const noon = (day: number, hour = 12) => Date.UTC(2026, 0, day, hour)
 
@@ -95,7 +105,8 @@ test('a first file makes an institution named after the bank, an account per pro
       account: 'Revolut Current',
       added: 3,
       known: 0,
-      net: cents(-106.15),
+      paidIn: 0n,
+      paidOut: cents(106.15),
       closing: cents(893.85),
       from: noon(5, 9),
       to: noon(7, 8),
@@ -111,7 +122,8 @@ test('a first file makes an institution named after the bank, an account per pro
       account: 'Revolut Savings',
       added: 1,
       known: 0,
-      net: cents(100),
+      paidIn: cents(100),
+      paidOut: 0n,
       closing: cents(450),
       from: noon(6, 10),
       to: noon(6, 10),
@@ -148,23 +160,13 @@ test('a first file makes an institution named after the bank, an account per pro
 
 test('an account the file names by its number is named after the bank and its last four digits, and found again by that name', async () => {
   const { db } = await open()
-  const statement = {
-    name: 'conta.xlsx',
-    text: [
-      'HISTÓRICO DE CONTA NÚMERO 12345678901\t\t\t\t',
-      'Moeda:\tEUR',
-      'Tipo:\tConta',
-      'Data Lanc.\tData Valor\tDescrição\tValor\tSaldo',
-      '05-01-2026\t05-01-2026\tSalary\t100\t100',
-    ].join('\n'),
-  }
-  const { draft } = await read(db, [statement])
+  const { draft } = await read(db, [conta])
   expect(draft.controls.map(({ label, fresh }) => [label, fresh.name])).toEqual([
     ['12345678901', 'ActivoBank ••8901'],
   ])
   const institution = await createInstitution(db, 'ActivoBank', 1)
   const account = await createManualAccount(db, institution.id, 'ActivoBank ••8901')
-  const { route } = await read(db, [statement], institution.id)
+  const { route } = await read(db, [conta], institution.id)
   expect(Object.values(route)).toEqual([{ state: 'account', accountId: account.id }])
 })
 
@@ -201,6 +203,24 @@ test('the same file again is nothing new, and an overlapping one adds only its n
   expect(await db.read(q.selectFrom('import').select('name').orderBy('name'))).toEqual([
     { name: 'january.csv' },
     { name: 'later.csv' },
+  ])
+})
+
+test('a card row keeps when it was paid next to when it was booked, and the next new row fills what an older app left out', async () => {
+  const { db, load } = await open()
+  const paid = (started: string, completed: string, memo: string, balance: string) =>
+    `Card Payment,Current,${started},${completed},${memo},-5.00,0.00,EUR,COMPLETED,${balance}`
+  const first = paid('2026-01-30 21:00:00', '2026-02-02 08:00:00', 'Radio', '95.00')
+  const next = paid('2026-02-28 21:00:00', '2026-03-02 08:00:00', 'Radio', '90.00')
+  const times = () => db.read(q.selectFrom('entry').select(['time', 'paidAt']).orderBy('time'))
+  const february = { time: Date.UTC(2026, 1, 2, 8), paidAt: Date.UTC(2026, 0, 30, 21) }
+  await load([doc('february.csv', [first])])
+  expect(await times()).toEqual([february])
+  await db.write(q.updateTable('entry').set({ paidAt: null }))
+  await load([doc('march.csv', [first, next])])
+  expect(await times()).toEqual([
+    february,
+    { time: Date.UTC(2026, 2, 2, 8), paidAt: Date.UTC(2026, 1, 28, 21) },
   ])
 })
 
@@ -294,7 +314,9 @@ test('a file can feed an account that exists: typed balances the write removes a
   )
   const { draft, route } = await read(db, [later], institution.id)
   expect(draft.accounts).toEqual([{ id: account.id, name: 'Everyday' }])
+  expect(draft.homes).toEqual([])
   const [control] = draft.controls
+  expect(control?.accounts).toEqual([{ id: account.id, name: 'Everyday' }])
   const chosen: Route = {
     ...route,
     [control?.key ?? '']: { state: 'account', accountId: account.id },
@@ -337,7 +359,7 @@ test('a file can feed an account that exists: typed balances the write removes a
   expect(plan(next.draft, next.route).replaced).toBe(1)
 })
 
-test('two products of one bank cannot feed one account, in one file or across files, and a product without a target blocks', async () => {
+test('two products of one bank cannot feed one account, in one file or across files, a product is never offered one another product feeds, and a product without a target blocks', async () => {
   const { db, load } = await open()
   const { draft, route } = await read(db, [january])
   const [current, savings] = draft.controls
@@ -358,6 +380,7 @@ test('two products of one bank cannot feed one account, in one file or across fi
   const second = await read(db, [only])
   const [control] = second.draft.controls
   const [fed] = second.draft.accounts
+  expect(control?.accounts).toEqual([])
   const shared: Route = { [control?.key ?? '']: { state: 'account', accountId: fed?.id ?? '' } }
   expect(plan(second.draft, shared).blocked).toEqual({ reason: 'shared', label: 'Savings' })
 })
@@ -430,6 +453,23 @@ test('a label new to the institution goes to the account already named like it, 
   expect(planned).toMatchObject({ institution: { fresh: false }, accounts: [] })
   expect(await db.read(q.selectFrom('institution').select('id'))).toHaveLength(1)
   expect(await db.read(q.selectFrom('account').select('id'))).toHaveLength(2)
+})
+
+test('a file of a new bank is offered the institutions no import feeds, never a wallet', async () => {
+  const { db, load } = await open()
+  await load([january])
+  const typed = await createInstitution(db, 'Typed')
+  await createManualAccount(db, typed.id, 'Cash')
+  const empty = await createInstitution(db, 'Empty')
+  const wallet = await createInstitution(db, 'Wallet')
+  await createEvmAccount(db, wallet.id, '0x00000000000000000000000000000000000000aa')
+  const { draft } = await read(db, [conta])
+  expect(draft.institution).toMatchObject({ name: 'ActivoBank', fresh: true })
+  expect(draft.homes).toEqual([
+    { id: empty.id, name: 'Empty' },
+    { id: typed.id, name: 'Typed' },
+  ])
+  expect((await read(db, [conta], typed.id)).draft.homes).toEqual([])
 })
 
 test('a file without a booked row, or one that is already kept, is not stored again', async () => {

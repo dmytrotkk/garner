@@ -137,6 +137,11 @@ export async function portfolio(db: Db, institutionId?: string) {
       closings.at(-1)?.quantity,
     ]),
   )
+  const gone = new Set(
+    folded.flatMap(({ accountId, assetId, closings, coverage }) =>
+      coverage.state === 'outside' && !closings.at(-1)?.quantity ? `${accountId} ${assetId}` : [],
+    ),
+  )
   const held = latest.flatMap((row) => {
     const quantity = closing.get(`${row.accountId} ${row.assetId}`)
     if (!quantity) return []
@@ -159,7 +164,7 @@ export async function portfolio(db: Db, institutionId?: string) {
     return {
       ...accountOf(row),
       ...worth(owned),
-      cash: kept.some(currency),
+      cash: kept.some((line) => currency(line) && !gone.has(`${row.id} ${line.assetId}`)),
       coins: !kept.every(currency),
       positions: owned.filter(shown).sort(order),
     }

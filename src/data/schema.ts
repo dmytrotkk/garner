@@ -4,6 +4,7 @@ import { builder, type Db, type Migration } from './db.ts'
 import { type Emblem, emblems, type Palette, palettes } from './looks.ts'
 import type { MerchantKind } from './merchants.ts'
 import type { Exchange } from './roles.ts'
+import type { Period } from './streams.ts'
 
 export type Address = `0x${string}`
 export type Hash = `0x${string}`
@@ -81,6 +82,7 @@ export type Entry = {
   ref: string
   leg: string
   time: number
+  paidAt: number | null
   kind: Kind
   assetId: AssetId
   quantity: string
@@ -121,7 +123,15 @@ type Choice = { accountId: string; ref: string; categoryId: string }
 
 type Note = { accountId: string; ref: string; body: string }
 
-export type Merchant = { id: string; name: string; kind: MerchantKind; updatedAt: number }
+export type BillingRow = {
+  accountId: string
+  ref: string
+  billed: Period | 'once' | null
+  cancelledOn: Day | null
+  source: Source
+}
+
+type Merchant = { id: string; name: string; kind: MerchantKind; updatedAt: number }
 
 type IdentityRow = { party: string; merchantId: string | null; source: Source }
 
@@ -184,6 +194,7 @@ export type Schema = {
   rule: Rule
   choice: Choice
   note: Note
+  billing: BillingRow
   merchant: Merchant
   identity: IdentityRow
   tx: TxRow
@@ -584,5 +595,18 @@ export const migrations: readonly Migration[] = [
     `alter table account add column emblem text not null default '${emblems[0]}'`,
     shuffle('palette', palettes),
     shuffle('emblem', emblems),
+  ],
+  [
+    `create table billing (
+      accountId text not null references account (id) on delete cascade,
+      ref text not null check (ref <> ''),
+      billed text check (billed <> ''),
+      cancelledOn text check (cancelledOn is date(cancelledOn)),
+      source text not null check (source in ('user', 'ai')),
+      primary key (accountId, ref),
+      check (billed is not null or source = 'ai'),
+      check (cancelledOn is null or (source = 'user' and billed is not null and billed <> 'once'))
+    ) strict, without rowid`,
+    `alter table entry add column paidAt integer check (paidAt > 0)`,
   ],
 ]

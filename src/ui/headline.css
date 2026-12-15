@@ -1,0 +1,22 @@
+@utility headline {
+  transition:
+    opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    translate 400ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 300ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &[data-shown="false"] {
+    opacity: 0;
+    translate: 0 12px;
+    filter: blur(4px);
+    transition-duration: 180ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+
+    &[data-shown="false"] {
+      translate: none;
+      filter: none;
+    }
+  }
+}

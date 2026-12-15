@@ -1,4 +1,4 @@
-import { date, month, plural } from '../core/format.ts'
+import { date, dayMonth, month, plural } from '../core/format.ts'
 import { Ring } from '../ui/charts/ring.tsx'
 import { type Column, DataTable, type Fold, type Group } from '../ui/data-table.tsx'
 import { Label } from '../ui/grid.tsx'
@@ -123,11 +123,15 @@ const accounts: List<string> = [
   'Santander Current',
 ]
 
-let state = 42
-const random = () => {
-  state = (state * 1_664_525 + 1_013_904_223) >>> 0
-  return state / 2 ** 32
+export const seeded = (seed: number) => {
+  let state = seed
+  return () => {
+    state = (state * 1_664_525 + 1_013_904_223) >>> 0
+    return state / 2 ** 32
+  }
 }
+
+const random = seeded(42)
 const pick = <Item,>(items: List<Item>) => items[Math.floor(random() * items.length)] ?? items[0]
 
 const start = Date.UTC(2026, 9, 6)
@@ -196,8 +200,6 @@ const sortable: readonly Column<Movement>[] = [
   amount,
 ]
 
-const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-
 const ledger: readonly Column<Movement>[] = [
   {
     id: 'party',
@@ -217,7 +219,7 @@ const ledger: readonly Column<Movement>[] = [
     cell: ({ id, kind }) => <span className={Number(id) % 3 ? '' : 'text-dim'}>{kind.name}</span>,
     sort: by.category,
   },
-  { id: 'date', header: 'Date', cell: ({ time }) => day.format(time), sort: by.time },
+  { id: 'date', header: 'Date', cell: ({ time }) => dayMonth(time), sort: by.time },
   amount,
 ]
 

@@ -2,14 +2,13 @@ import type { Movement } from './ledger.ts'
 import { monthOf } from './schema.ts'
 import { type Valuation, valuer } from './spending.ts'
 
-export type Month = `${number}-${number}`
+type Month = `${number}-${number}`
 
 export type Grain = 'month' | 'quarter' | 'year'
 
 export type Range = { from: Month; to: Month }
 
 export type Scope =
-  | { kind: 'all' }
   | { kind: 'institution'; institutionId: string }
   | { kind: 'account'; accountId: string }
 
@@ -23,13 +22,13 @@ export type Ref =
   | { kind: 'kept' }
   | { kind: 'balance' }
 
-export type Fold = { ref: Ref; value: number }
+type Fold = { ref: Ref; value: number }
 
-export type Edge = { from: string; to: string; value: number }
+type Edge = { from: string; to: string; value: number }
 
-export type Node = { id: string; ref: Ref }
+type Node = { id: string; ref: Ref }
 
-export type Cashflow = { nodes: readonly Node[]; edges: readonly Edge[]; unpriced: number }
+type Cashflow = { nodes: readonly Node[]; edges: readonly Edge[]; unpriced: number }
 
 type Side = 'in' | 'out'
 
@@ -53,12 +52,7 @@ export const period = (grain: Grain, at: Month): Range => {
   return { from: make(start), to: make(start + span - 1) }
 }
 
-export const trailing = (count: number, to: Month): Range => ({
-  from: make(parse(to) - count + 1),
-  to,
-})
-
-export const length = ({ from, to }: Range) => parse(to) - parse(from) + 1
+const length = ({ from, to }: Range) => parse(to) - parse(from) + 1
 
 export const shift = (range: Range, by: 1 | -1): Range => {
   const step = length(range) * by
@@ -103,20 +97,12 @@ export function cashflow(
   const refs = new Map<string, Ref>()
   const edges = new Map<string, number>()
   const inside = (accountId: string) =>
-    scope.kind === 'all'
-      ? owners.has(accountId)
-      : scope.kind === 'institution'
-        ? owners.get(accountId) === scope.institutionId
-        : accountId === scope.accountId
-  const nodeOf = (accountId: string) => {
-    const ref: Ref =
-      scope.kind === 'account'
-        ? { kind: 'account', accountId }
-        : { kind: 'institution', institutionId: owners.get(accountId) ?? '' }
-    const id = ref.kind === 'account' ? `account:${accountId}` : `institution:${ref.institutionId}`
-    refs.set(id, ref)
-    return id
-  }
+    scope.kind === 'institution'
+      ? owners.get(accountId) === scope.institutionId
+      : accountId === scope.accountId
+  const node =
+    scope.kind === 'account' ? `account:${scope.accountId}` : `institution:${scope.institutionId}`
+  refs.set(node, scope)
   const end = (side: Side, ref: Ref) => {
     const id = leaf(side, ref)
     refs.set(id, ref)
@@ -126,14 +112,12 @@ export function cashflow(
     if (value > 0) edges.set(`${from}|${to}`, (edges.get(`${from}|${to}`) ?? 0) + value)
   }
   const peerEnd = (side: Side, accountId: string) =>
-    inside(accountId)
-      ? nodeOf(accountId)
-      : end(
-          side,
-          scope.kind === 'account'
-            ? { kind: 'account', accountId }
-            : { kind: 'institution', institutionId: owners.get(accountId) ?? '' },
-        )
+    end(
+      side,
+      scope.kind === 'account'
+        ? { kind: 'account', accountId }
+        : { kind: 'institution', institutionId: owners.get(accountId) ?? '' },
+    )
   const worth = valuer(context)
   const tally = new Map<string, number>()
   let unpriced = 0
@@ -148,7 +132,6 @@ export function cashflow(
       unpriced++
       continue
     }
-    const node = nodeOf(row.accountId)
     const fee = row.kind === 'transfer' ? row.fee : 0n
     const feeOut = () => {
       if (fee < 0n) add(node, end('out', { kind: 'none' }), priced(-fee) ?? 0)
@@ -157,8 +140,7 @@ export function cashflow(
       const { transfer } = row
       const peer = transfer.with.accountId
       if (row.quantity < 0n) {
-        const target = peerEnd('out', peer)
-        if (target !== node) add(node, target, priced(transfer.received) ?? 0)
+        if (!inside(peer)) add(node, peerEnd('out', peer), priced(transfer.received) ?? 0)
         const hidden = transfer.sent - transfer.received - fee
         if (hidden > 0n) add(node, end('out', { kind: 'none' }), priced(hidden) ?? 0)
       } else {
@@ -185,69 +167,26 @@ export function cashflow(
       continue
     }
     if ((type === 'expense' || type === 'income') && 'categoryId' in assignment) {
-      const key = `${node}|${assignment.categoryId}`
-      tally.set(key, (tally.get(key) ?? 0) + value)
+      tally.set(assignment.categoryId, (tally.get(assignment.categoryId) ?? 0) + value)
       continue
     }
     if (value > 0) add(end('in', { kind: 'none' }), node, value)
     else add(node, end('out', { kind: 'none' }), -value)
   }
-  for (const [key, net] of tally) {
-    const [node = '', categoryId = ''] = key.split('|')
+  for (const [categoryId, net] of tally) {
     const ref: Ref = { kind: 'category', categoryId }
     if (net > 0) add(end('in', ref), node, net)
     else if (net < 0) add(node, end('out', ref), -net)
-  }
-  const isNode = (id: string) => !id.includes(':') || !/^(in|out):/.test(id)
-  for (const [key, value] of [...edges]) {
-    const [from = '', to = ''] = key.split('|')
-    const back = edges.get(`${to}|${from}`)
-    if (!isNode(from) || !isNode(to) || back === undefined || !edges.has(key)) continue
-    edges.delete(key)
-    edges.delete(`${to}|${from}`)
-    if (value > back) edges.set(key, value - back)
-    else if (back > value) edges.set(`${to}|${from}`, back - value)
-  }
-  const acyclic = () => {
-    const ids = [...refs.keys()].filter(isNode)
-    const left = new Map(ids.map((id) => [id, 0]))
-    const inner = [...edges.keys()]
-      .map((key) => key.split('|'))
-      .filter(([from = '', to = '']) => isNode(from) && isNode(to))
-    for (const [, to = ''] of inner) left.set(to, (left.get(to) ?? 0) + 1)
-    const queue = ids.filter((id) => !left.get(id))
-    for (let at = 0; at < queue.length; at++) {
-      for (const [from = '', to = ''] of inner) {
-        if (from !== queue[at]) continue
-        left.set(to, (left.get(to) ?? 1) - 1)
-        if (left.get(to) === 0) queue.push(to)
-      }
-    }
-    return inner.filter(([from = '', to = '']) => !queue.includes(from) || !queue.includes(to))
-  }
-  for (let cyclic = acyclic(); cyclic.length; cyclic = acyclic()) {
-    const [from = '', to = ''] = cyclic.toSorted(
-      (a, b) => (edges.get(a.join('|')) ?? 0) - (edges.get(b.join('|')) ?? 0),
-    )[0] ?? ['', '']
-    const value = edges.get(`${from}|${to}`) ?? 0
-    edges.delete(`${from}|${to}`)
-    const target = refs.get(to)
-    const source = refs.get(from)
-    if (target) add(from, end('out', target), value)
-    if (source) add(end('in', source), to, value)
   }
   const flow = (id: string, side: Side) =>
     [...edges].reduce(
       (sum, [key, value]) => sum + (key.split('|')[side === 'in' ? 1 : 0] === id ? value : 0),
       0,
     )
-  for (const id of [...refs.keys()].filter(isNode)) {
-    const into = flow(id, 'in')
-    const out = flow(id, 'out')
-    if (scope.kind === 'all' && out === 0) continue
-    if (into - out > cent) add(id, end('out', { kind: 'kept' }), into - out)
-    else if (out - into > cent) add(end('in', { kind: 'balance' }), id, out - into)
-  }
+  const into = flow(node, 'in')
+  const out = flow(node, 'out')
+  if (into - out > cent) add(node, end('out', { kind: 'kept' }), into - out)
+  else if (out - into > cent) add(end('in', { kind: 'balance' }), node, out - into)
   for (const side of ['in', 'out'] as const) {
     const named = [...refs]
       .filter(
@@ -296,7 +235,7 @@ export function cashflow(
     .map(([id, ref]) => ({ id, ref }))
     .toSorted(
       (a, b) =>
-        Number(isNode(b.id)) - Number(isNode(a.id)) ||
+        Number(b.id === node) - Number(a.id === node) ||
         rank(a.ref) - rank(b.ref) ||
         weight(b.id) - weight(a.id),
     )

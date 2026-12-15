@@ -41,7 +41,14 @@ function Results() {
         currency={currency}
       />
       <Section title="Movements" empty={!found.rows.length && 'Nothing found.'}>
-        <Movements rows={found.rows} currency={currency} totals={totals} accounts open />
+        <Movements
+          rows={found.rows}
+          currency={currency}
+          totals={totals}
+          {...(found.fees && { fees: found.fees })}
+          accounts
+          open
+        />
       </Section>
     </Page>
   )

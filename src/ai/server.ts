@@ -8,6 +8,7 @@ import {
   type ClientCapabilities,
   McpServer,
 } from '@modelcontextprotocol/server'
+import { dayMs } from '../core/format.ts'
 import type { Icon } from '../data/host.ts'
 import { icon } from '../data/icons.ts'
 import { type Context, call, type Portfolio, tools } from './tools.ts'
@@ -70,8 +71,9 @@ export async function server(ctx: Context, sources: Sources, changed: () => void
         ...(resourceUri && { _meta: { ui: { resourceUri } } }),
       },
       async (args, { mcpReq }) => {
-        const output = await call(ctx, tool.name, args)
-        if (!tool.annotations.readOnlyHint) changed()
+        const output = await call(ctx, tool.name, args).finally(() => {
+          if (!tool.annotations.readOnlyHint) changed()
+        })
         const app = apps[tool.name]
         const envelope: Envelope | undefined = mcpReq.envelope
         const client = envelope?.[CLIENT_CAPABILITIES_META_KEY]
@@ -99,7 +101,7 @@ export async function server(ctx: Context, sources: Sources, changed: () => void
     server.registerResource(
       name,
       uri,
-      { mimeType: RESOURCE_MIME_TYPE, cacheHint: { ttlMs: 86_400_000, cacheScope: 'private' } },
+      { mimeType: RESOURCE_MIME_TYPE, cacheHint: { ttlMs: dayMs, cacheScope: 'private' } },
       async () => ({
         contents: [
           {

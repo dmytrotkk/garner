@@ -47,11 +47,12 @@ User state on top, none of it derivable:
 - A rule, table `rule` (migration 10): the category of every movement of one party, the user's or the AI's. It does not depend on leg keys, so it survives anything a re-export does.
 - A choice, table `choice` (migration 10): the user's category for one movement, keyed (accountId, ref) without a foreign key to the entry.
 - A note, table `note` (migration 10): the user's words on one movement, keyed like a choice.
-- A budget, table `budget` (migration 18): a target per category from a month on.
+- A billing word, table `billing` (migration 18): how one charge is billed and the day it was cancelled, the user's or the AI's, keyed like a choice.
+- A budget, table `budget` (migration 19): a target per category from a month on.
 
-Decisions, routes, rules, choices, notes, identities and budgets are replaced whole by their key and carry no `updatedAt`. A `holding` kind, `derive`, an `expect` guard, an override table and a link table stay out of stored state.
+Decisions, routes, rules, choices, notes, billing words, identities and budgets are replaced whole by their key and carry no `updatedAt`. A `holding` kind, `derive`, an `expect` guard, an override table and a link table stay out of stored state.
 
-Everything else is a pure function over facts and user state, computed on read: `plan` (what an import would write), `fold` (closings, history, coverage), `pair` (transfers; `mirrors`, their virtual legs, with the first rowless own account), `flows` (the graph), `assign` and `queue` (categories and the AI's work), `spending`, and `lots` (lots and tax rows). `Coverage`, `Transfer`, `Assignment` and `Flow` exist only as their results.
+Everything else is a pure function over facts and user state, computed on read: `plan` (what an import would write), `fold` (closings, history, coverage), `pair` (transfers; `mirrors`, their virtual legs, with the first rowless own account), `flows` (the graph), `assign` and `queue` (categories and the AI's work), `spending`, `streams` (subscriptions), and `lots` (lots and tax rows). `Coverage`, `Transfer`, `Assignment` and `Flow` exist only as their results.
 
 ## Statements and parsers
 
@@ -65,10 +66,11 @@ The types (`Doc`, `Leg`, `Row`, `Skip`, `Statement`, `Parser`) live in `src/data
 - A series is the subject of one running balance as the file defines it: (label, unit). Kraken adds a part, its wallet, which never routes to an account.
 - `amount` and `balance` are exact integers at 18 decimals, the scale of every canonical asset after migration 7. No float.
 - `legs` together move the printed balance: `balance = previous + sum(legs)`. `balance` is null where the source prints none.
+- `paidAt`: when the money was spent, where the file prints that moment beside the booking, else null. `time` is the booking.
 - `peer`: the other side's account identifier, when the file prints one as such. `memo`: the row's words.
 - `skipped` counts the rows left out, by reason. `unknown` counts the rows of a type the parser does not know, by printed name.
 
-Code: `src/data/statement.ts` (the types, `open`, `view`, `cells`, `heading`, `reader`, `chain`, `instant`, `keyed`), `src/data/xls.ts`, `src/data/xlsx.ts`, `src/data/parsers/`, `src/data/imports.ts` (`read`, `plan`, `applyImport`, `removeImport`), `src/data/ledger.ts` (`fold`), `src/routes/-import.ts` (`ImportFlow`), `src/routes/-import-dialog.tsx` (the preview), `src/data/categories.ts` (step 23), `src/data/spending.ts` (`months`), `src/data/transfers.ts` (`pair`, `decide`, `undecide`, `saveRoute`, `forgetRoute`, `savedRoutes`), `src/data/flows.ts` (`flows`, `routes`), `src/data/merchants.ts`. A `Parser` also carries the `name` its bank is called by, which names new institutions and accounts.
+Code: `src/data/statement.ts` (the types, `open`, `view`, `cells`, `heading`, `reader`, `chain`, `instant`, `keyed`), `src/data/xls.ts`, `src/data/xlsx.ts`, `src/data/parsers/`, `src/data/imports.ts` (`read`, `plan`, `applyImport`, `removeImport`), `src/data/ledger.ts` (`fold`), `src/routes/-import.ts` (`ImportFlow`), `src/routes/-import-dialog.tsx` (`Import`, `ImportSheet`), `src/routes/-statement.tsx` (`Statement`), `src/data/categories.ts` (step 23), `src/data/spending.ts` (`months`), `src/data/transfers.ts` (`pair`, `decide`, `undecide`, `saveRoute`, `forgetRoute`, `savedRoutes`), `src/data/flows.ts` (`flows`), `src/data/merchants.ts`. A `Parser` also carries the `name` its bank is called by, which names new institutions and accounts.
 
 ### Detection
 
@@ -153,7 +155,7 @@ An import feeds accounts through a route frozen on its row: `import.accounts` ma
 Bank products are accounts: Revolut Current and Savings are two manual accounts in one institution. Every printed bank balance then observes exactly one (account, asset), an opening is never mistaken for missing rows, and Savings is a node of the graph. Exchange sub-wallets (Kraken spot and earn) are parts of one account, so an exchange stays one pool.
 
 ```ts
-export type Target =
+type Target =
   | { state: 'account'; accountId: string }
   | { state: 'new'; accountId: string; name: string }
 export type Route = Readonly<Record<string, Target>>
@@ -164,10 +166,10 @@ export type Route = Readonly<Record<string, Target>>
 1. A (parser, label) that a kept import of the institution already routes keeps its target and is not a control in the preview. A free control there would split one product over two accounts and count the overlap twice with no hole.
 2. A label new to the institution is a control with a default: the manual account the import was started from, when the added files bring a single new label and no kept file feeds that account, else the manual account of the institution already named like the account it would create (so a file removed and imported again finds its accounts), else a new account.
 3. A new account is named after the bank and the product (`Revolut Savings`, `Santander`); a label that is an account number shows only its last four digits (`ActivoBank ••8901`, Dmytro 2026-10-18), since account names are tool output and a re-import finds an account by its name. The full number stays in `import.accounts`.
-4. Two labels of one bank in an institution may not share a target, in one file or across files. The label that held the account first keeps it, kept files before added ones.
+4. Two labels of one bank in an institution may not share a target, in one file or across files. The label that held the account first keeps it, kept files before added ones. Each control carries the manual accounts it may take (`accounts` on the draft's controls): the institution's, less those another label of the same parser already feeds, and the preview also leaves out an account another control is routed to.
 5. A route to a removed account counts as unrouted and is asked again, and the answer replaces the dead target in `accounts` of every kept import that names the label.
 6. A second Revolut language maps its product names to the English labels, so a language change between two exports does not split a product.
-7. A file dropped outside an institution defaults to the institution that already holds imports of its parser, else to the institution named like the bank, else to a new institution with that name. Changing the institution is a new pick. A second login of one bank goes into an institution made first and imported from its page.
+7. A file dropped outside an institution defaults to the institution that already holds imports of its parser, else to the institution named like the bank, else to a new institution with that name. Changing the institution is a new pick. A second login of one bank goes into an institution made first and imported from its page. A file that would make a new institution is offered the institutions it could belong to instead (`homes` on the draft, by name): those no import feeds and no wallet sits in, such as one made by hand for a bank whose export garner did not read yet. One fed by imports is left out, since its own file already names its bank.
 
 ### Plan
 
@@ -234,30 +236,33 @@ Typed holdings stay observations. Apply deletes the ones inside the files' windo
 
 ### The preview and `ImportFlow`
 
-The preview is the plan on screen: one line per account and asset with rows, date range, net change, closing and coverage, new against known rows, skipped rows and unknown types by name, the targets that are controls and how many typed holdings the files replace; unresolved tickers join in step 26 and the decisions that lose their row later.
+The preview is the plan on screen, printed as a statement of accounts (`Statement` in `-statement.tsx`, `design.md`): one line per account and asset over its whole history at the institution after the import, with its opening (the coverage's balance before its first fact), money in and money out (`paidIn` and `paidOut`, summed from its entries), closing, its new rows against the rows garner already holds, a mark on a closing the bank's own balance contradicts, then numbered notes for holes, skipped rows, unknown types by name, the typed holdings the files replace and what blocks the import. The controls are radio lists under the paper, which follows them; unresolved tickers join in step 26 and the decisions that lose their row later.
 
 ```ts
+type Shown = { draft: Draft; plan: Plan }
 export type ImportFlow =
-  | { state: 'reading'; pick: number }
+  | { state: 'reading'; pick: number; shown: Shown | null }
   | { state: 'invalid'; error: string }
-  | { state: 'preview'; draft: Draft; plan: Plan }
-  | { state: 'applying'; draft: Draft; plan: Plan }
-  | { state: 'failed'; draft: Draft; plan: Plan; error: string }
-export type ImportEvent =
+  | ({ state: 'preview' } & Shown)
+  | ({ state: 'applying' } & Shown)
+  | ({ state: 'failed'; error: string } & Shown)
+  | ({ state: 'done'; at: number } & Shown)
+type ImportEvent =
   | { type: 'pick'; pick: number }
   | { type: 'read'; pick: number; draft: Draft; route: Route }
   | { type: 'reject'; pick: number; error: string }
   | { type: 'route'; route: Route }
   | { type: 'apply' }
   | { type: 'fail'; error: string }
+  | { type: 'done'; at: number }
 ```
 
-- `next` in `src/routes/-import.ts`. `pick` starts a new read from any state but `applying`.
-- `reading` carries the pick number, so a read that answers an older pick is ignored.
+- `next` in `src/routes/-import.ts`. `pick` starts a new read from any state but `applying` and `done`.
+- `reading` carries the pick number, so a read that answers an older pick is ignored, and the plan on screen (`shown`, `shownBy`), so an institution change keeps the paper up, its choices read-only, until the new read lands; after `invalid` there is none.
 - Reading opens, detects and parses every kept and added file into the draft and resolves the tickers of the added ones. Everything that can fail fails here, as `reject` naming the file: an unknown header, an unreadable cell, a balance column that follows its rows in neither direction, a kept import the current parsers no longer read. `plan` only sees statements, so `next` is total.
 - `route` changes targets only. An institution change is a new `pick` with the same files.
 - `apply` is accepted from `preview` when nothing blocks, and from `failed` as a retry. A refusal because the institution's imports changed shows as `failed` and says to start again: a retry of the same plan is refused again, a new pick (the institution menu, or a new import) reads afresh.
-- Success closes the dialog through `Layer`, so there is no done state. The machine lives per dialog mount. `mapping { doc, error }` joins between `reading` and `preview` with the step for unknown files.
+- `done` carries the time the apply landed, for the Imported stamp, and nothing moves it. The dialog waits `settle` (600ms) for the strike, refreshes and closes through `Layer`, which opens the next file of a batch. The machine lives per dialog mount. `mapping { doc, error }` joins between `reading` and `preview` with the step for unknown files.
 
 ## Data model
 
@@ -297,7 +302,7 @@ Migration 7, applied in step 17 after a backup of both databases, its SQL in `sr
 - A negative balance subtracts from net worth and shows no share; that look and fiat split from crypto in the totals shipped in step 19.
 - Recorded purchases are `trade` entries written by hand: an asset leg and a fiat quote leg at a chosen time, in the account where the coins were bought (a manual account for a closed exchange or a P2P seller), and the deposit that brought them here is paired to that account by decision, so the quantity is never counted twice. They are the only hand-written entries.
 - Tickers resolve through the Kraken override map (`XXBT` is bitcoin, a staking or earn suffix is the base coin), then held assets by symbol, then the coin list by best rank. A ticker that resolves to nothing becomes the unpriced canonical asset `ticker:<SYM>` (`CanonicalId` grows a third form), never skipped: a skipped row is a disposal the tax report never sees. It is hidden as dust like any unpriced position.
-- Prices (step 18). A gap is an (asset, day) before today without a stored price, on which the asset was held or which belongs to a rated currency: the display currency and `Rule.currency`, rated for every day of the history range. A held day is one with a closing that is not zero, so an overdrawn day counts, and a currency is also priced on every day it moves (changed and spent within one day), and gaps start at the asset's first held day, so imported years are valued at their own prices. Sources by asset class: `coingecko:` from DefiLlama, per asset in windows of 500 days counted back from now (its chart refuses more than 500 points); `fiat:USD` is 1, stored like any price and never requested; any other `fiat:` from Frankfurter in one request per currency, a closed day taking the last business day; anything else (`ticker:`) is never asked. Five requests run at once and a lane ends at its first failure. A day asked for and not answered is not asked again until the app restarts; a failed request or a failed write is forgotten and retried by the next sync.
+- Prices (step 18). A gap is an (asset, day) before today without a stored price, on which the asset was held or which belongs to a rated currency: the display currency and `Rule.currency`, rated for every day of the history range. A held day is one with a closing that is not zero, so an overdrawn day counts, and a currency is also priced on every day it moves (changed and spent within one day), and gaps start at the asset's first held day, so imported years are valued at their own prices. A coin held now is also priced for the 365 days before today, held or not, and the rated currencies with it, so its price card has a year from the first sync after it was added (Dmytro, 2026-12-13); a sold coin and a currency only for the days they were held. That is one request per coin, the same one that fills its missed days. A coin younger than a year has days nobody can fill, which costs one request per app start. Sources by asset class: `coingecko:` from DefiLlama, per asset in windows of 500 days counted back from now (its chart refuses more than 500 points); `fiat:USD` is 1, stored like any price and never requested; any other `fiat:` from Frankfurter in one request per currency, a closed day taking the last business day; anything else (`ticker:`) is never asked. Five requests run at once and a lane ends at its first failure. A day asked for and not answered is not asked again until the app restarts; a failed request or a failed write is forgotten and retried by the next sync.
 - A rate is a fact of the day the ECB published it. Frankfurter's latest rate is the last published business day's and carries that date, so sync and `setCurrency` store it under that day and never under today: asked before the afternoon publication it is the previous business day's, and as today's row it would stay for good. Closed days get their rows from the range, for days before today. A coin has a spot price for today on every sync, a held currency its latest published rate, and a held dollar its 1.
 - Limits of the price sources. DefiLlama's daily chart reaches back to mid-2018, so earlier days of a coin stay unpriced and count 0 in history. Frankfurter v1 lists 30 currencies, the ECB's set, enough for now (answered 2026-10-04), so the provider path stays on v1; a currency it does not list stays unpriced and costs two failed requests and one of the five lanes per sync, so five such currencies would stop the past days of every asset. The carry over closed days has no limit, so a currency the ECB stops publishing would keep its last rate.
 - Prune counts entries as holders, so a coin held only through another account's entries keeps its prices.
@@ -348,7 +353,26 @@ Plus one insert of the seeded categories, their ids literal UUIDv7 strings.
 - Removing a category cascades its choices and rules: a movement chosen for it falls back to the rule of its party, if one is left, and any other is open again.
 
 Migration 11 seeds the four categories of step 23e with `on conflict do nothing`, so a category the user already named that way stays theirs, and rewrites three seeded hints only where they still hold the seeded text. Migration 12 seeds Car the same way and trims fuel, parking and tolls out of the Transport hint where it is unedited. Migration 13 adds `merchant` and `identity` (step 23h), migration 14 rebuilds `decision` as the external or paired union (step 22a) and migration 15 adds `route` (step 24).
-Migration 18, with budgets in step 25:
+Migration 18 adds the words on subscriptions and the purchase time (step 31b):
+
+```sql
+create table billing (
+  accountId text not null references account (id) on delete cascade,
+  ref text not null check (ref <> ''),
+  billed text check (billed <> ''),
+  cancelledOn text check (cancelledOn is date(cancelledOn)),
+  source text not null check (source in ('user', 'ai')),
+  primary key (accountId, ref),
+  check (billed is not null or source = 'ai'),
+  check (cancelledOn is null or (source = 'user' and billed is not null and billed <> 'once'))
+) strict, without rowid
+
+alter table entry add column paidAt integer check (paidAt > 0)
+```
+
+`billed` is a period, `once`, or null, which is the AI's "cannot tell", asked and not asked again. `paidAt` is the moment a card was used, where the file prints it (Revolut's Started Date; the table banks print none); `time` stays the booking date, which balances follow. An import rebuilds its entries, so a bank imported before the migration gets it with its next file that brings a new row.
+
+Migration 19, with budgets in step 25:
 
 ```sql
 create table budget (
@@ -397,7 +421,7 @@ The planned SQL was checked in memory on upstream 3.53.4 and Apple's 3.54.0 on 2
 
 ## Transfers and the graph
 
-Step 22a (2026-10-07) pairs legs, step 22b (2026-10-07) derives the flows and lists the routes.
+Step 22a (2026-10-07) pairs legs, step 22b (2026-10-07) derives the flows.
 
 `pair(legs, decisions, routes)` in `src/data/transfers.ts` gives every transfer leg one state, over every account at once. A leg is a `transfer` entry with its canonical asset, its exact quantity and its party.
 
@@ -411,11 +435,18 @@ export type Via = 'user' | 'twin' | 'route'
 export type Transfer =
   | { state: 'unmatched' }
   | { state: 'proposed'; with: readonly Candidate[] }
-  | { state: 'paired'; via: Via; with: LegKey; sent: bigint; received: bigint }
+  | {
+      state: 'paired'
+      via: Via
+      with: LegKey
+      sent: bigint
+      received: bigint
+      saved: boolean
+    }
   | { state: 'external' }
 ```
 
-`with` is the other leg. `sent` and `received` are the two quantities as printed, so a shortfall is visible where it is shown.
+`with` is the other leg. `saved` says whether the pair's route, from the sender to the receiver, is a saved one, whatever tier paired it. `sent` and `received` are the two quantities as printed, so a shortfall is visible where it is shown.
 
 Fit, between an outgoing and an incoming leg in two own accounts with the same canonical asset:
 
@@ -437,7 +468,7 @@ Decisions:
 
 - A pair is one row keyed by the sending leg and naming the receiving leg, unique on both keys, with no foreign key to `entry`: it survives a rebuild and dangles harmlessly until its rows return. `decide(key, verdict)` reads both legs (`Unknown movement.`), refuses the same account, a different asset, two legs of one direction or a receiving leg above the sending one, deletes every row keyed by or naming either leg and inserts one, so a verdict replaces whatever it contradicts, from either side. `undecide(key)` deletes the same rows (`Unknown decision.`). Not a transfer writes an `external` row on the acted leg; the other leg of a pair is free again.
 - An automatic pair writes nothing; Not a transfer on either leg undoes it.
-- A saved route is two account ids, keyed by accounts rather than by the row's words (decided 2026-10-07 over the party-keyed rule first planned): memos vary between months, and two own accounts with exact opposite amounts inside four days is already the strongest signal. `saveRoute(from, to)` refuses one account (`Choose another account.`) and ignores a repeat, `forgetRoute(from, to)` deletes it, `savedRoutes` lists them. Saved from the Transfer to dialog (Always between these accounts, with the pair) or from a route row on Home, forgotten there.
+- A saved route is two account ids, keyed by accounts rather than by the row's words (decided 2026-10-07 over the party-keyed rule first planned): memos vary between months, and two own accounts with exact opposite amounts inside four days is already the strongest signal. `saveRoute(from, to)` refuses one account (`Choose another account.`) and ignores a repeat, `forgetRoute(from, to)` deletes it, `savedRoutes` lists them. Saved from the Transfer to dialog (Always between these accounts, with the pair), from the pair sheet or from the menu of a transfer paired by hand, forgotten from the menu of any paired transfer between the two (2026-12-14).
 - Not expressible, on purpose: one leg against several, and a transfer to an own account that has no row yet. The virtual leg (`mirrors` in the fold) and the `account` kind of a decision arrive with the first source that produces a rowless own account, exchange exports (26) or a recorded purchase (27). Until then a leg whose other side is not in garner stays `unmatched`, under a transfer category when the user or the AI filed it so.
 
 Fees:
@@ -449,7 +480,7 @@ Fees:
 Cross currency: a conversion a file shows is a `trade` in that account, so both transfer legs are in one currency. One no file shows is the pair itself: nothing is synthesized, the `internal` flow carries `sent` and `received` as they are, the implied rate is received over sent, and the loss against the reference rate is computed in the view.
 
 ```ts
-export type Amount = { assetId: AssetId; quantity: bigint }
+type Amount = { assetId: AssetId; quantity: bigint }
 type Flow = { key: MovementKey; time: number } & (
   | { state: 'internal'; from: string; to: string; via: Via; sent: Amount; received: Amount }
   | { state: 'outside'; accountId: string; kind: 'transfer' | 'fee' | 'income'; amount: Amount; assignment: Assignment }
@@ -458,10 +489,11 @@ type Flow = { key: MovementKey; time: number } & (
 ```
 
 - `flows(movements)` in `src/data/flows.ts`, over the `Movement` rows of any scope: a `trade` leg emits nothing. A paired transfer emits one `internal` flow, from the outgoing leg. A `proposed` leg is `undecided`: no internal edge in the graph, while spending keeps counting the leg until a decision. Everything else is `outside`: external and unmatched transfers, fees, income.
-- `routes(flows)` groups the internal flows by (from, to, asset) into `Route` rows, `sent`, `received`, `count` and `last`, most used first, then latest. The (from, to) of a route is what step 24 saves.
 - `proposals(movements)` lists every proposed outgoing leg with its first candidate as a `Proposal` (both keys, accounts, time, sent and received, the fit, both memos, and `mutual`, whether the candidate's own first choice is this leg), mutual ones first, then latest. Home shows them as Transfers to confirm (22c): one row per proposal, from and to with their institution glyphs, the day and the amount sent, and a click opens the pair sheet (`-pair.tsx`, 2026-10-12), which pairs the two legs with `decide` and, when its switch is on, saves the route; `arrived` carries the receiving leg's time for the sheet's date line. Not a transfer stays on the account page's row menu.
-- Graph v1 (22b) is the Transfers table on Home: the routes of the last 12 months. The outside node is not listed, Spending shows it by category, and proposals stay on the account pages where they are decided. A conversion inside an account is not an edge, and an account with observations alone has no flows. A canvas view of accounts, institutions and transfers comes after it; the library is researched then (`foundation.md`, Later).
-- Money flow (22d, 2026-10-13) is the Sankey of one period's flows: `cashflow(rows, range, scope, owners, context)` in `src/data/cashflow.ts`, pure over the `Movement` rows a page already holds, valued like `months()` through `valuation(db, rows)` and `valuer` in `spending.ts` (each leg at its own UTC day; a row without a rate is left out and counted as `unpriced`). A `Range` is whole months, `from` to `to`, stepped by its own length; `period(grain, at)` is the calendar month, quarter or year holding a month, `trailing(3, now)` Home's default, `grainOf` names a range or nothing. A `Scope` is `all` (Home: every account folded into its institution), one institution (its accounts one node) or one account. Nodes carry a typed `Ref`: category, merchant (a counterparty under a transfer-type category, by its identity), account or institution (the inside nodes, or `in:` and `out:` leaves when outside the scope), none, other (with what it folded), kept, balance. Rules, mirroring `months()`: a trade nothing; a paired sending leg draws its node to the peer's node or leaf at `received` and the shortfall plus printed fee to No category; a paired receiving leg only its fee, or, with the peer outside, the peer's leaf into its node; a move between two accounts of one node nothing; an unpaired row under a transfer-type category a merchant or category leaf on the side of its amount legs; expense and income categories net per node and category, the sign choosing the side; open and unsure rows No category, unnetted. Then edges between two inside nodes net per pair, a remaining loop turns its smallest edge into two leaves, every inside node closes with Kept or From balance (on Home a node without outflows stays a sink: a saver), categories and merchants beyond ten per side fold into Other, sub-cent edges drop. Nodes come inside first, then categories, then merchants and accounts, by value, then No category, Other and the leftover.
+- Graph v1 is the Between accounts card on Home (2026-12-14, `design.md`): the `internal` flows of the last 12 months, `hops` on the `Board`, valued at what was sent. It replaced a table of routes by sender, receiver and asset (22b). The outside node is not listed, Spending shows it by category, and proposals stay on the account pages where they are decided. A conversion inside an account is not an edge, and an account with observations alone has no flows. A canvas view of accounts, institutions and transfers comes after it; the library is researched then (`foundation.md`, Later).
+- Home's tiles (2026-12-13) read the same values as `months()`: `deeds(movements, context)` in `src/data/spending.ts` lists every movement that counts, oldest first, with its value in the display currency on its own day, its category and its kind: `spent` (`spends` decides), `received`, or `fee`, the hidden fee of a move between own accounts. `months()` sums the same list, so a tile and the Categories page cannot disagree. `worth` in `history.ts` is the net worth walk split into crypto and cash, and `history` its sum; `worths` gives it for all accounts together and for each one, from one pass over the balances; `closes` the daily prices of some coins in the display currency, carried over gaps of up to a week and starting after the last longer one; `importedAt` in `imports.ts` the last import of each institution, read from the time inside its id. `valuer` carries prices forward only, so whoever calls it goes through movements oldest first; a search page's total did not until 2026-12-13 and valued everything at the latest rate.
+- Fees on Home (2026-12-14) come from `fees(movements, context)` in `spending.ts`, which goes through movements oldest first, like `deeds`, and counts one once, by the first rule that fits: an exchange its fee legs (`fee` on a trade movement), a move between own accounts its hidden and printed fee, a row of kind `fee` or one filed under the Fees category its whole amount, refunds below zero, a payment its fee legs. A fee leg on income is withheld tax and never counts. The category is known by its seeded id (`feesId` in `categories.ts`), so a renamed one still counts and another with the same icon does not. An exchange fee is in this list and not in `months()`, where trades count nothing, so the share of spending adds it to both sides. `feeOf(row, type)` decides the kind and the quantity for one movement; search's fee words, the Fee column and `monthlyFees` use it too, so the card and the search count a movement alike.
+- Money flow (22d, 2026-10-13) is the Sankey of one period's flows: `cashflow(rows, range, scope, owners, context)` in `src/data/cashflow.ts`, pure over the `Movement` rows a page already holds, valued like `months()` through `valuation(db, rows)` and `valuer` in `spending.ts` (each leg at its own UTC day; a row without a rate is left out and counted as `unpriced`). A `Range` is whole months, `from` to `to`, stepped by its own length; `period(grain, at)` is the calendar month, quarter or year holding a month, `grainOf` names a range or nothing. A `Scope` is one institution (its accounts one node) or one account; the scope of all accounts, Home's until its tiles on 2026-12-13, was deleted on Dmytro's word (2026-12-15), and with it the netting of two-way transfers and the loop cut that only it reached. Nodes carry a typed `Ref`: category, merchant (a counterparty under a transfer-type category, by its identity), account or institution (the scope's own node, or `in:` and `out:` leaves for the others), none, other (with what it folded), kept, balance. Rules, mirroring `months()`: a trade nothing; a paired sending leg draws the node to the peer's leaf at `received` and the shortfall plus printed fee to No category; a paired receiving leg only its fee, or, with the peer outside, the peer's leaf into its node; a move inside the scope nothing; an unpaired row under a transfer-type category a merchant or category leaf on the side of its amount legs; expense and income categories net per category, the sign choosing the side; open and unsure rows No category, unnetted. Then the node closes with Kept or From balance, categories and merchants beyond ten per side fold into Other, sub-cent edges drop. The node comes first, then categories, then merchants and accounts, by value, then No category, Other and the leftover.
 
 ## Categories, merchants, rules, notes, spending and budgets
 
@@ -480,13 +512,13 @@ export type Category = {
 }
 type Rule = { party: string; categoryId: string | null; source: Source }
 export type Choice = { accountId: string; ref: string; categoryId: string }
-export type Note = { accountId: string; ref: string; body: string }
+type Note = { accountId: string; ref: string; body: string }
 export type Assignment =
   | { state: 'open'; party: string }
   | { state: 'unsure'; party: string }
   | { state: 'ruled'; party: string; categoryId: string; source: Source }
   | { state: 'chosen'; categoryId: string }
-export type Merchant = { id: string; name: string; kind: MerchantKind; updatedAt: number }
+type Merchant = { id: string; name: string; kind: MerchantKind; updatedAt: number }
 export type Identity =
   | { state: 'open' }
   | { state: 'none'; source: Source }
@@ -533,7 +565,7 @@ export type Budget = { categoryId: string; month: Month; assetId: `fiat:${string
 | Transfers | transfer | ArrowDataTransferHorizontal | Moves between my own accounts: savings pockets, top-ups, card repayments |
 | Loans | transfer | Agreement01 | Money lent to or borrowed from people, and the repayments |
 
-- Icons are `CategoryIcon` keys, an append-only list in `src/data/categories.ts` mapped to Hugeicons by the `icons` `Record` in `src/routes/-categories.tsx`, so a missing icon fails `tsc` and a new icon needs no migration. It holds 34 icons: those of the 25 seeds (Car uses the car), and spares for the user's own categories: coffee, fuel, phone, pet, baby, people, bank, repeat, tag.
+- Icons are `CategoryIcon` keys, an append-only list in `src/data/categories.ts` mapped to icons by the `icons` `Record` in `src/routes/-categories.tsx`, so a missing icon fails `tsc` and a new icon needs no migration. It holds 34 icons: those of the 25 seeds (Car uses the car), and spares for the user's own categories: coffee, fuel, phone, pet, baby, people, bank, repeat, tag.
 - Notes are the user's words on one movement, shown beside its memo after its kind. They never feed a rule and are never sent to a model.
 - `overview` assigns every movement once and counts the movements of each category and each rule, for the Categories page.
 - `queue(all, names, categories, merchants)` and `accept(wanted, known, categories, existing, answers)` are the AI's side, pure, specified with the tool in `ai.md` (Categorize).
@@ -542,7 +574,124 @@ export type Budget = { categoryId: string; month: Month; assetId: `fiat:${string
 - Each leg is valued at its own day's rate. A day without a rate is counted as unpriced and left out, never valued at 1. Months are UTC, like `dayOf`, which for a bank row is the printed month.
 - Budgets: `target(budgets, categoryId, month)` takes the row with the greatest month not after it. No envelope, no rollover column. A budget line is valued in its budget's asset: legs in that asset sum exactly, others convert at their own day's rate. The display currency applies only at render.
 - Left out: groups, tags, splits, containment patterns, confidence scores, a rules engine with conditions. Fiat assets only at first, one filter at the call site.
-- Writes, one domain function each, shared by dialogs and the MCP tool: `createCategory`, `editCategory`, `removeCategory`, `choose(movement, categoryId)`, `setRule(party, categoryId, from?)` (a user rule; `from` is the movement it was made from), `forget(party)` (removes a rule of either source, so the party is asked again), `clearAi()` (AI rules, the merchants only the AI linked, AI identities), `categorize(answers)` (AI rules, new merchants and AI identities in one write), `createMerchant`, `editMerchant`, `removeMerchant` (its identities cascade), `identify(party, merchantId | null)` (a user identity), `setNote(movement, body)` (empty removes), a movement being a `MovementKey` (accountId, ref), and with later steps `decide`, `undecide`, `setBudget`.
+- Writes, one domain function each, shared by dialogs and the MCP tool: `createCategory`, `editCategory`, `removeCategory`, `choose(movement, categoryId)`, `setRule(party, categoryId, from?)` (a user rule; `from` is the movement it was made from), `forget(party)` (removes a rule of either source, so the party is asked again), `clearAi()` (AI rules, the merchants only the AI linked, AI identities, AI billing words), `categorize(answers)` (AI rules, new merchants and AI identities in one write), `createMerchant`, `editMerchant`, `removeMerchant` (its identities cascade), `identify(party, merchantId | null)` (a user identity), `setNote(movement, body)` (empty removes), `say(movement, word | null)` (a user's billing word, see Subscriptions), a movement being a `MovementKey` (accountId, ref), and with later steps `decide`, `undecide`, `setBudget`.
+
+## Subscriptions
+
+Agreed with Dmytro on 2026-12-13. Steps 31a and 31b built the detector, the words and the reads, steps 31c and 31d add the page and the AI tool. Two tiers: the dates of a payee's charges prove a subscription on their own, and the user's AI app is asked about what dates cannot settle, mostly yearly charges seen once.
+
+A subscription is a stream: charges of one payee, in one currency, on one calendar schedule. A payee can hold several. Streams are computed on read and never stored.
+
+### The detector
+
+`streams(charges, words)` in `src/data/streams.ts`, pure, over the outgoing charges of one payee in one currency; `dues(stream, from)` yields the days of its next ones without an end, the first from a given day on, and `due` is the first of them.
+
+```ts
+export type Period = 'week' | 'two weeks' | 'four weeks' | 'month' | 'two months' | 'quarter' | 'half year' | 'year'
+export type Charge = MovementKey & { day: number; amount: bigint }
+type Plan = { period: Period; phase: number; day: number }
+type Hit = { charge: Charge; slot: number; off: number }
+export type Segment = { plan: Plan; hits: [Hit, ...Hit[]] }
+export type Stream = {
+  proof: UserWord | { source: 'dates' | 'ai' }
+  segments: [Segment, ...Segment[]]
+}
+```
+
+- `periods` gives each period its unit, a week or a month, and how many of them it spans. `day` of a charge counts days since 1970. A plan's `phase` is the unit its cycle starts in, its `day` the day inside that unit, `slot` the number of the cycle, `off` how many days the charge fell from its slot.
+- A slot is a calendar date, never a gap in days: a plan on the 31st falls on 30 April and 28 February. A charge belongs to the slot at most 3 days away, 2 for two weeks, 1 for a week.
+- Plans tried from dates: every period of months on every date a charge fell. From each charge the run goes both ways and takes one charge per slot, the nearest price within 8% of the one before. The whole payee is tried first with any price, which finds a metered bill that is alone at its payee. Last, on what is left, a run may step its price up to 3 times the one before when every charge has a neighbour in the run within 8% of its own price (`steps` on the search), so two charges at each price: a new price soon after a new billing day makes no three at one price, while a metered bill among other purchases still needs a word. A run is cut where more slots are empty than filled.
+- A run counts when chance would produce it at most once in 300 tries, for `h` charges, `x` other charges at the same price, dates spread over `w` days and a period of `N` days: `C(h + x, h) * (w^h - (w - 1)^h) / N^(h - 1)`. The least likely run is taken first, on a tie the one closest to its dates, its charges leave, and the search repeats until nothing passes. There is no minimum count and no confidence score: the limit alone decides.
+- Segments of one period become one stream when the later starts after the earlier ends, lives past the date the earlier one was due next, and either its price is near or its first charge keeps the old schedule on a later slot: a new price, a pause, a new billing day. The middle condition keeps apart two plans the user marked one by one. When several streams fit, the one with a near price gets the segment, else the one charged last. A leftover charge joins the end of a stream when it falls on the next slot, inside the stream's own spread plus a day, at 0.9 to 1.5 times the last price, so a price rise joins at its first charge.
+
+What the limit asks for:
+
+| Charges arrive | Needed |
+|---|---|
+| Monthly or longer, on one date, nothing else there at that price | 3 |
+| Monthly, moved by a weekend or up to 2 days late | 4 |
+| Monthly, always on a Monday | 6 |
+| Yearly, on one date, nothing else there at that price | 2 |
+
+Decisions: 1 in 300 over 1 in 150, which found the same streams and more by chance; weeks never come from dates, since people visit a place on the same weekday and most such habits would read as a plan; a date no charge fell on is never tried, not even the 31st after a charge on the last day of a shorter month, which keeps the due day on a date really seen and costs little: charges that keep arriving late from a date near the month's end can need one more, or lose one.
+
+Limits: two yearly charges a day apart are not proof. Three charges stop being one when a fourth at the same price falls elsewhere, until more follow. A metered bill among other purchases of its payee needs a word. Another purchase can stand in for the real charge on one slot: one within 8% of the price and 3 days of the date where the price has just risen, or one on the exact date where the real charge came a day late. One service paid in two currencies is two streams.
+
+### Words
+
+The only thing stored is a word on one charge, table `billing` (Data model): how it is billed, and the day the user cancelled it. It hangs on a charge since every other key breaks: one payee holds two streams, a price changes, a stream's own id would grow with the history. The stream that holds the charge inherits the word.
+
+```ts
+export type UserWord =
+  | { source: 'user'; billed: Period; cancelledOn: Day | null }
+  | { source: 'user'; billed: 'once' }
+export type Word = UserWord | { source: 'ai'; billed: Period | 'once' | null }
+```
+
+How words and dates combine, in this order:
+
+1. The user's periods, newest charge first. The charge takes one charge per slot around it with no chance limit. Where the payee's charges are together one run the limit accepts, it takes them all, so a word on a proven stream changes none of its charges. Else it takes prices within 8%, or, when no other charge has exactly its price and the wider run holds at least half of the payee's charges, up to 3 times the one before: a metered bill marked once keeps its past and next ones.
+2. The dates, on what is left, and the joining of all segments so far.
+3. The AI's periods, on what is still left, always within 8%. A guess counts as proven by dates when it holds two charges on neighbouring slots and no other charge of the payee is near that price. A week period stays a guess until the user confirms it: a habit on one weekday would confirm itself.
+4. The user's word on the newest charge of a stream that has one decides its `proof`. `once` hides the stream, unless it sits on the stream's first charge, where the later charges disproved it.
+
+So the user beats the dates, and the dates beat the AI.
+
+`say(movement, word | null)` in `src/data/subscriptions.ts` writes the user's answer on the newest charge of the stream that holds the movement, hidden or not, and on the movement itself when none does. It removes the words of that stream, and of the stream the answer makes, that say otherwise; words that agree stay, so a bill held by an older word does not lose it. Null takes the user's words of the stream back. It returns `written` and `replaced`, and `undo` puts the words back from them. A movement that is incoming, a swap, a paired transfer or without a party is refused.
+
+### Reading them
+
+`subscriptions(rows, words, context, now)` is pure over the rows the root loader holds, like `flows` and `deeds`; `words(db)` is the one extra read.
+
+```ts
+export type Subscription = {
+  payee: { merchantId: string } | { party: string }
+  assetId: AssetId
+  period: Period
+  proof: 'user' | 'dates' | 'ai'
+  dated: boolean
+  life:
+    | { state: 'running'; next: Day }
+    | { state: 'late'; due: Day }
+    | { state: 'ended' }
+    | { state: 'cancelled'; lapsed: boolean }
+  cancelledOn: Day | null
+  price:
+    | { state: 'fixed'; amount: bigint }
+    | { state: 'stepped'; steps: readonly [Step, ...Step[]] }
+    | { state: 'varies'; typical: bigint; low: bigint; high: bigint }
+  charges: readonly [Charge, ...Charge[]]
+  missed: readonly Day[]
+  coming: readonly Day[]
+  value: number | undefined
+  yearly: number | undefined
+}
+```
+
+- `proof` and `life` are two questions, never one status: who says so, and whether it still runs. The newest charge is the last of `charges`, and what an answer is written on.
+- What goes in: outgoing movements `spends` accepts, no swaps and no transfers, confirmed or proposed, grouped by merchant, else party, and currency, across accounts. A charge counts on `paidAt`, else on `time`, at its amount without the bank's fee. A charge the user spoke about stays in whatever its category, and a period word brings the payee's other charges along, so a mortgage filed as a transfer can be marked; a stream of filed transfers the user did not name is left out.
+- Life is read against the statements, never today, or every stream would end between two imports. Running until the next charge is due inside its account's statement plus the days of reach, late for 30 days, then ended; also ended when due over 90 days before the newest day of any statement, for a closed account. Cancelled while no charge came more than 3 days after the day the user set; after one it has its normal state again and keeps `cancelledOn`, which is how the page can say it was charged after that day. Only `next`, the day a running one shows, looks at today: it is the first date of the plan after the last charge that is not over yet, the days of reach included, so an old statement never shows a date gone by.
+- `dated` is whether the dates give this period without any answer. `proof` cannot say it: a cancelled plan is the user's, though its dates still prove it.
+- A price is fixed, stepped when every price between the first and the last held for two charges, else it varies, with its median as the typical one. `value` is today's or the typical price in the display currency and `yearly` that over a year, 52 weeks or 12 months, both undefined without a rate.
+- `missed` lists the empty slots inside a segment. The gap between two segments is a pause and not listed.
+- `coming` lists the days a running one is charged on within the next year, 366 days so that a yearly one is always in it. Home cuts it twice: to 30 days (`soon`) for Coming up, and, for what is paid every quarter or less often, to twelve whole months for Yearly renewals. A day gone by, within its reach, is listed only while the statement of its account reaches it and shows no charge; with an older statement it was most likely paid. A late one lists none.
+- Home reads the two counted lists of `grouped` as `plans` on its `Board`, once per change of the data: Coming up, Yearly renewals, Subscriptions and Price changes draw from them, and `fixed` in each month is what their charges and those of ended ones came to. `change` holds the price before the first change of the last 365 days, only for a stepped price.
+- An AI guess whose date passed without a charge is ended and not returned.
+
+Limits: the first charge of a second plan, marked at a payee with other purchases, can take a wrong neighbour until its next one comes. A repriced or metered plan beside other purchases can leave older charges outside after a word when its new price repeats, and those can form a second row that counts too. A word on a wrong neighbour of a proven plan builds the stream around that neighbour: dismissing it can bring the plan itself back, for one more answer. Two plans of one price marked apart become one when the earlier is never charged again. Two equal charges of one day swap their words when a later file prints them in the other order, as with choices and notes. Another period said on a plan its dates prove takes its newest charge out and leaves the rest as a second row, so the page offers Change period only where `dated` is false (Dmytro, 2026-12-14). A period the dates got wrong takes two answers: Mark as recurring on the newest payment with the right one, then Not recurring on the row that is left.
+
+### The page
+
+`/subscriptions` (`subscriptions.tsx`) draws `grouped(data, now)` from `-subscriptions.ts`, which puts each subscription in one of four lists:
+
+- `ended`: ended or cancelled, whoever is paid.
+- `possible`: a guess of the AI, outside every total until the user confirms it. Nothing writes one before step 31d.
+- `bills`: paid to a person, which is a party the user or the AI gave no merchant, or to a merchant whose kind is telecom, utility, insurer, bank, lender, government or school.
+- `subscriptions`: every other one. A payee nobody named yet is here, where the plan had it among the bills: until merchants are named the page would be all bills.
+
+Totals count `subscriptions` and `bills`, running and late. One without a rate shows a dash and is left out of them. Opening a row shows the payee's movements. Its menu holds Change period unless the plan is `dated`, Cancelled with its day, Not cancelled, Not recurring, and Confirm on a guess; a movement's menu has Mark as recurring, for what the dates missed or the user dismissed. Not recurring instead of the plan's Not a subscription: rent is none either, and the user would take a right bill off the page.
+
+Under the totals, Subscriptions by month (2026-12-15, also a Home tile) draws `estimated`: what the subscriptions cost each month, through the current month, and next month as a projection. Bills and guesses are left out, ended and cancelled plans stay, so the line can fall; `Line` carries `bill` for that, since `ended` holds both kinds. Each charge pays for the days until the next one, at most a period, twice its reach and two days later, so charges a few days early or late meet while a missed charge or a pause leaves a gap; the last charge of a running or late plan runs on and of an ended one for one period. Nothing of a cancelled plan counts past the day the user set, and when the statements of its own account already show the next charge missing (`lapsed` on the cancelled `Life`) its last charge runs one period at most, since a cancel can be told long after the plan stopped and statements can lag behind the day it is told; other accounts running ahead do not end it, as the user's day says more than their silence. A charge counts at the plan's `yearly` over twelve, times its own amount against the current price, so a yearly plan is a twelfth, a price change a step and a varying price moves with its charges. A month counts each charge by the share of its days it covers, so a cancel shows in this month by its days and in next month in full (Dmytro, 2026-12-15, over whole months). Next month counts what still runs. This month can differ from A month: that counts bills, a metered bill at its typical price and every plan for the whole month. Dmytro kept the two apart (2026-12-15): A month is what the plans cost, the chart what they cost in the days they ran; so they read apart, the totals say `A month with bills` and `A year with bills` when there are bills, and the chart names its months, `in December, $120.55 in January`. `estimateOf` takes the spans alone, so Kit draws the same card from its invented plans. A plan counts from its first charge in the statements, so the first year of history climbs as yearly plans show up.
 
 ## Lots and taxes
 
@@ -581,6 +730,7 @@ Revolut, step 16:
 
 - File name `account-statement_<from>_<to>_<language>_<hash>.csv`, language `en-us`. Header `Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance`. No BOM, LF line ends, a description with a comma is quoted. Amounts carry 2 decimals.
 - A file is laid out in Product sections (Current and Savings). The section order can differ between files, and inside a section rows are in Completed Date order, never decreasing, not in Started Date order. `chain` orients each series, so the layout is not relied on.
+- Started Date is the moment of purchase and becomes `paidAt`. Card rows book up to 7 days after it, every other type on the same day. A cell that is unreadable, not after 1970 or later than the completion gives null, never a refusal.
 - The export range filters on Completed Date, the same cell the stamp and the balance follow, so a ranged file has no break inside.
 - PENDING and REVERTED rows have no Completed Date and no Balance: they are void and counted.
 - `previous Balance + Amount - Fee = Balance` on every transition, zero breaks.

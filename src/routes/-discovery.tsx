@@ -22,11 +22,12 @@ import type { IconSvgElement } from '../ui/icon.tsx'
 import { Section } from '../ui/page.tsx'
 import { Switch } from '../ui/switch.tsx'
 import { Tile } from '../ui/tile.tsx'
-import { Period, spanned } from './-cashflow.tsx'
+import { Period } from './-cashflow.tsx'
 import { icons } from './-categories.tsx'
 import { scoped } from './-commands.tsx'
 import { root } from './-data.ts'
 import { Amount, Money, useCompact } from './-money.tsx'
+import { spanOf } from './-tile.tsx'
 
 export const sends = 'Reading history sends the addresses of the accounts you include to Routescan.'
 
@@ -40,8 +41,6 @@ type Step = Effect<Address, Valued>
 
 type Row = { id: string; chain: number; time: number; effect: Step }
 
-type Candidate = Reading['candidates'][number]
-
 export const marks: Record<Step['kind'], { icon: IconSvgElement; hue: Hue }> = {
   swap: { icon: icons.repeat, hue: 'blue' },
   move: { icon: icons.transfer, hue: 'brass' },
@@ -52,6 +51,8 @@ export const marks: Record<Step['kind'], { icon: IconSvgElement; hue: Hue }> = {
   sent: { icon: MoneySend01Icon, hue: 'gray' },
   fee: { icon: icons.fuel, hue: 'gray' },
 }
+
+type Candidate = Reading['candidates'][number]
 
 const pools: Record<Pool, string> = {
   v2: 'a V2 style pool',
@@ -67,7 +68,7 @@ const paint: Record<Known['kind'], Hue> = {
   token: 'gray',
 }
 
-const at = (exchange: Exchange) => (exchange === 'Other' ? 'another exchange' : exchange)
+export const venue = (exchange: Exchange) => (exchange === 'Other' ? 'another exchange' : exchange)
 
 const sum = ({ amount, symbol }: Valued, start = false): ReactNode =>
   amount === null ? (
@@ -179,7 +180,7 @@ function useAnswers() {
       ...exchanges.map((exchange) =>
         action(
           `at ${exchange}`,
-          `At ${at(exchange)}`,
+          `At ${venue(exchange)}`,
           'tag',
           write(tag(chain, address, { kind: 'exchange', exchange })),
         ),
@@ -315,7 +316,7 @@ export function Flowed({ events, currency }: Pick<Reading, 'events' | 'currency'
                 compact={compact}
               />
             ) : (
-              <p className="text-dim">Nothing priced in {spanned(range)}.</p>
+              <p className="text-dim">Nothing priced in {spanOf(range.from, range.to)}.</p>
             )}
           </div>
           {flow.unpriced > 0 && (
@@ -359,9 +360,9 @@ export function Transactions({ events, currency }: Pick<Reading, 'events' | 'cur
       case 'reward':
         return `Reward, ${effect.source}`
       case 'deposit':
-        return `Deposit at ${at(effect.exchange)}`
+        return `Deposit at ${venue(effect.exchange)}`
       case 'withdrawal':
-        return `Withdrawal from ${at(effect.exchange)}`
+        return `Withdrawal from ${venue(effect.exchange)}`
       case 'received': {
         const from = party(effect.from)
         return from ? `Received from ${from}` : 'Minted'

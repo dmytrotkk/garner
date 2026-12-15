@@ -1,20 +1,23 @@
 import { expect, test } from 'bun:test'
 import { date, money, percent, quantity, short, tick, title, units } from './format.ts'
-import { uuidv7 } from './id.ts'
+import { mintedAt, uuidv7 } from './id.ts'
 
 test('uuidv7 is well formed and sorts by time', () => {
   const [first, second] = [uuidv7(1_000), uuidv7(2_000)]
   expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   expect(first < second).toBe(true)
   const now = Date.UTC(2026, 8, 20)
-  expect(uuidv7(now).replace('-', '').slice(0, 12)).toBe(now.toString(16).padStart(12, '0'))
+  expect(mintedAt(uuidv7(now))).toBe(now)
 })
 
 test('formatting', () => {
   expect(money(123456.789, 'USD')).toBe('$123,456.79')
   expect(money(123456.789, 'EUR')).toBe('€123,456.79')
   expect(money(234567.89, 'USD', 'compact')).toBe('$234.6K')
+  expect(money(276.7, 'USD', 'compact')).toBe('$277')
   expect(money(0, 'EUR', 'compact')).toBe('€0')
+  expect(money(1180, 'USD', 'rough')).toBe('$1.2K')
+  expect(money(263.3, 'USD', 'rough')).toBe('$263')
   expect([3810, 3845, 3880, 3915].map((value) => tick(value, 28.3, 'USD'))).toEqual([
     '$3.81K',
     '$3.85K',

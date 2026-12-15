@@ -59,7 +59,7 @@ export const adopt = (accountId: string, address: Address, chains: readonly numb
   strip(address),
 ]
 
-export type Claimed = {
+type Claimed = {
   source: Claim['name']
   leg: Send['leg']
   holder: Address | null

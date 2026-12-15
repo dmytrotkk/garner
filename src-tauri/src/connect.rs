@@ -7,6 +7,12 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+const HANDOFFS: [&str; 3] = [
+    "claude://claude.ai/new?q=",
+    "codex://new?prompt=",
+    "claude-cli://open?q=",
+];
+
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
@@ -211,6 +217,20 @@ pub fn address(app: AppHandle) -> Result<String, String> {
     Ok(format!("{} mcp", Target::new(&app)?.exe.display()))
 }
 
+fn handoff_to(url: &str) -> bool {
+    HANDOFFS.iter().any(|prefix| url.starts_with(prefix))
+}
+
+#[tauri::command(async)]
+pub fn handoff(url: String) -> Result<(), String> {
+    if !handoff_to(&url) {
+        return Err("Not a link to an AI app".into());
+    }
+    run(Path::new("/usr/bin/open"), &[&url])
+        .map(drop)
+        .map_err(|_| "No app opened the link".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +313,17 @@ mod tests {
             manifest["server"]["mcp_config"],
             json!({ "command": "/Applications/Garner.app/Contents/MacOS/garner", "args": ["mcp"] })
         );
+    }
+
+    #[test]
+    fn handoff_opens_only_the_three_app_links() {
+        assert!(handoff_to("claude://claude.ai/new?q=Hi"));
+        assert!(handoff_to("codex://new?prompt=Hi"));
+        assert!(handoff_to("claude-cli://open?q=Hi"));
+        assert!(!handoff_to("claude://code/new?q=Hi&folder=%2F"));
+        assert!(!handoff_to("https://claude.ai/new?q=Hi"));
+        assert!(!handoff_to("/Applications/Calculator.app"));
+        assert!(!handoff_to("-a Terminal"));
     }
 
     #[test]

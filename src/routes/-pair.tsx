@@ -11,7 +11,11 @@ import { root } from './-data.ts'
 import { sum } from './-money.tsx'
 
 export function Arrow() {
-  return <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-faint" strokeWidth={1.5} />
+  return (
+    <span className="text-faint">
+      <ArrowRight aria-hidden="true" className="arrow-4" strokeWidth={1.5} />
+    </span>
+  )
 }
 
 export function Account({ id, end }: { id: string; end?: boolean }) {
@@ -67,10 +71,10 @@ export function PairSheet({ proposal, open, onClose, onSaved }: Props) {
       onClose={() => !busy && onClose()}
       foot={
         <div className="ml-auto flex gap-2">
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <Button variant="ghost" shortcut="escape" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy} onClick={pair}>
+          <Button shortcut="return" disabled={busy} onClick={pair}>
             Pair
           </Button>
         </div>

@@ -1,5 +1,6 @@
 import { sql } from 'kysely'
-import { uuidv7 } from '../core/id.ts'
+import { messageOf } from '../core/format.ts'
+import { mintedAt, uuidv7 } from '../core/id.ts'
 import type { Db } from './db.ts'
 import { type Coverage, fold } from './ledger.ts'
 import { look } from './looks.ts'
@@ -23,7 +24,7 @@ import { legKey } from './transfers.ts'
 export const parsers: readonly Parser[] = [revolut, santander, activobank]
 const currencies = new Set(Intl.supportedValuesOf('currency'))
 
-export type Target =
+type Target =
   | { state: 'account'; accountId: string }
   | { state: 'new'; accountId: string; name: string }
 export type Route = Readonly<Record<string, Target>>
@@ -45,7 +46,8 @@ export type Draft = {
   files: readonly File[]
   removed: string | null
   balances: readonly Balance[]
-  controls: readonly { key: string; label: string; fresh: Fresh }[]
+  controls: readonly { key: string; label: string; fresh: Fresh; accounts: readonly Named[] }[]
+  homes: readonly Named[]
 }
 
 type Window = { accountId: string; assetId: CanonicalId; from: number; to: number }
@@ -54,7 +56,8 @@ export type Line = Window & {
   account: string
   added: number
   known: number
-  net: bigint
+  paidIn: bigint
+  paidOut: bigint
   closing: bigint
   coverage: Coverage
 }
@@ -88,8 +91,36 @@ export const institutionOf = sql<string | null>`(
 const stored = (institutionId: string) =>
   q.selectFrom('import').where(institutionOf, '=', institutionId).orderBy('id')
 
+const unfed = q
+  .selectFrom('institution')
+  .select(['id', 'name'])
+  .where(({ not, exists, selectFrom, ref }) =>
+    not(exists(selectFrom('import').select('id').where(institutionOf, '=', ref('institution.id')))),
+  )
+  .where(({ not, exists, selectFrom }) =>
+    not(
+      exists(
+        selectFrom('account')
+          .select('id')
+          .whereRef('account.institutionId', '=', 'institution.id')
+          .where('kind', '=', 'evm'),
+      ),
+    ),
+  )
+  .orderBy('name')
+
 export const imports = (db: Db, institutionId: string) =>
   db.read(stored(institutionId).select(['id', 'name']))
+
+export async function importedAt(db: Db): Promise<ReadonlyMap<string | null, number>> {
+  const rows = await db.read(
+    q
+      .selectFrom('import')
+      .select(['id', institutionOf.as('institutionId')])
+      .orderBy('id'),
+  )
+  return new Map(rows.map(({ id, institutionId }) => [institutionId, mintedAt(id)]))
+}
 
 export const looksIn = (institutionId: string) =>
   q.selectFrom('account').select(['palette', 'emblem']).where('institutionId', '=', institutionId)
@@ -121,7 +152,7 @@ function parsed({ name, text: raw }: Doc) {
       throw new Error('it holds assets that are not currencies, which cannot be imported yet.')
     return { name, raw, parser, statement }
   } catch (error) {
-    throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`${name}: ${messageOf(error)}`)
   }
 }
 
@@ -157,10 +188,11 @@ export async function read(
   const added = docs.map((doc): File => ({ id: uuidv7(now), accounts: null, ...parsed(doc) }))
   const institution = await home(db, added, institutionId, now)
   const within = q.selectFrom('account').select('id').where('institutionId', '=', institution.id)
-  const [kept, accounts, balances] = await Promise.all([
+  const [kept, accounts, balances, homes] = await Promise.all([
     db.read(stored(institution.id).select(['id', 'name', 'raw', 'accounts'])),
     db.read(within.select('name').where('kind', '=', 'manual').orderBy('id')),
     db.read(q.selectFrom('balance').selectAll().where('accountId', 'in', within)),
+    institution.fresh ? db.read(unfed) : [],
   ])
   const texts = new Set(kept.map(({ raw }) => raw))
   const files = [
@@ -179,6 +211,8 @@ export async function read(
       statement.rows.map(({ label }) => [routed(parser, label), { parser, label }] as const),
     ),
   )
+  const taken = (parser: Parser) =>
+    new Set([...fixed].flatMap(([key, id]) => (labels.get(key)?.parser === parser ? [id] : [])))
   const controls = [...labels]
     .filter(([key]) => !fixed.has(key))
     .map(([key, { parser, label }]) => {
@@ -187,7 +221,8 @@ export async function read(
         accountId: uuidv7(now),
         name: accountName(parser, label),
       }
-      return { key, label, fresh }
+      const owned = taken(parser)
+      return { key, label, fresh, accounts: accounts.filter(({ id }) => !owned.has(id)) }
     })
   const fed = new Set(fixed.values())
   const brought = new Set(
@@ -205,7 +240,10 @@ export async function read(
       return [key, named ? { state: 'account', accountId: named.id } : fresh]
     }),
   )
-  return { draft: { institution, accounts, files, removed: null, balances, controls }, route }
+  return {
+    draft: { institution, accounts, files, removed: null, balances, controls, homes },
+    route,
+  }
 }
 
 function build(
@@ -243,13 +281,14 @@ function build(
           from: moves.reduce((least, { time }) => Math.min(least, time), Number.POSITIVE_INFINITY),
           to: moves.reduce((most, { time }) => Math.max(most, time), 0),
         })
-        for (const { ref, time, legs, balance, peer, memo } of moves) {
+        for (const { ref, time, paidAt, legs, balance, peer, memo } of moves) {
           for (const { leg, kind, amount } of legs) {
             const key = legKey({ accountId, ref, leg })
             if (seen.has(key)) blocked.push({ reason: 'twice', file, ref })
             seen.add(key)
             const quantity = String(amount)
-            entries.set(key, { accountId, ref, leg, time, kind, assetId, quantity, peer, memo })
+            const moved = { accountId, ref, leg, time, paidAt, kind, assetId, quantity, peer, memo }
+            entries.set(key, moved)
           }
           const day = dayOf(time)
           const mark = `${accountId} ${assetId} ${day}`
@@ -319,6 +358,7 @@ export function plan(draft: Draft, route: Route): Plan {
     const known = rows.filter((legs) =>
       legs.every(({ ref, leg }) => before.entries.has(legKey({ accountId, ref, leg }))),
     ).length
+    const amounts = moved.map(({ quantity }) => BigInt(quantity))
     return {
       accountId,
       assetId,
@@ -327,7 +367,8 @@ export function plan(draft: Draft, route: Route): Plan {
       to: Math.max(...windows.map(({ to }) => to)),
       added: rows.length - known,
       known,
-      net: moved.reduce((sum, { quantity }) => sum + BigInt(quantity), 0n),
+      paidIn: amounts.reduce((sum, amount) => (amount > 0n ? sum + amount : sum), 0n),
+      paidOut: amounts.reduce((sum, amount) => (amount < 0n ? sum - amount : sum), 0n),
       closing: line.closings.at(-1)?.quantity ?? 0n,
       coverage: line.coverage,
     }
@@ -387,10 +428,10 @@ const rebuild = ({ scope, entries, observations }: Plan) =>
         where j.value ->> 'accountId' = balance.accountId
           and j.value ->> 'assetId' = balance.assetId
           and balance.time between j.value ->> 'from' and j.value ->> 'to')`,
-    sql`insert into entry (accountId, ref, leg, time, kind, assetId, quantity, peer, memo)
+    sql`insert into entry (accountId, ref, leg, time, paidAt, kind, assetId, quantity, peer, memo)
       select j.value ->> 'accountId', j.value ->> 'ref', j.value ->> 'leg', j.value ->> 'time',
-        j.value ->> 'kind', j.value ->> 'assetId', j.value ->> 'quantity', j.value ->> 'peer',
-        j.value ->> 'memo'
+        j.value ->> 'paidAt', j.value ->> 'kind', j.value ->> 'assetId', j.value ->> 'quantity',
+        j.value ->> 'peer', j.value ->> 'memo'
       from ${each(entries)}`,
     sql`insert into balance (accountId, assetId, day, time, quantity)
       select j.value ->> 'accountId', j.value ->> 'assetId', j.value ->> 'day',

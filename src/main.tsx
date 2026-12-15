@@ -8,9 +8,8 @@ import { gate } from './data/gate.ts'
 import { changes, http } from './data/hosts/http.ts'
 import { tauri } from './data/hosts/tauri.ts'
 import { icon } from './data/icons.ts'
-import { refresh } from './data/refresh.ts'
+import { fail, freshen } from './data/refresh.ts'
 import { migrations } from './data/schema.ts'
-import { settings } from './data/settings.ts'
 import { search } from './routes/-layer.ts'
 import { Failure, NotFound, RouteFailure } from './routes/-screens.tsx'
 import { toggleSidebar, track } from './routes/-window.tsx'
@@ -18,8 +17,6 @@ import { routeTree } from './routeTree.gen.ts'
 import { provideMenu } from './ui/menu.tsx'
 import { provideIcons } from './ui/token.tsx'
 import './ui/tokens.css'
-
-const stale = 15 * 60_000
 
 const desktop = Boolean(import.meta.env.TAURI_ENV_PLATFORM)
 document.documentElement.toggleAttribute('data-desktop', desktop)
@@ -40,6 +37,7 @@ const router = createRouter({
     fetch,
     links: host.links,
     address: host.address,
+    handoff: host.handoff,
   },
   pathParamsAllowedCharacters: [':'],
   defaultErrorComponent: RouteFailure,
@@ -114,9 +112,9 @@ try {
     const sources = { card, icon: host.icon }
     await serve(tauri, () => server({ db, fetch }, sources, () => router.invalidate()))
   } else changes(() => router.invalidate())
-  const { syncedAt } = await settings(db)
-  if (syncedAt === null || Date.now() - syncedAt > stale)
-    refresh(db, fetch, () => router.invalidate())
+  const check = () => freshen(db, fetch, () => router.invalidate())
+  await check()
+  window.addEventListener('focus', () => check().catch((error) => fail(error, null)))
   app.render(
     <StrictMode>
       <RouterProvider router={router} />

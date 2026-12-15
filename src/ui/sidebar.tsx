@@ -34,7 +34,7 @@ export function Sidebar({ collapsed, footer, children }: Props) {
         <div className="-mx-2 -my-1 min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2 py-1">
           {children}
         </div>
-        <footer className="flex shrink-0 flex-col pt-3">{footer}</footer>
+        <footer className="flex shrink-0 flex-col gap-2 pt-3">{footer}</footer>
       </nav>
     </div>
   )
