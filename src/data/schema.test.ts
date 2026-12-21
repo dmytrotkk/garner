@@ -176,12 +176,10 @@ test.each([
   ['word without a ref', word({ ref: '' })],
   ['word of an unknown account', word({ accountId: 'a9' })],
   ['empty word', word({ billed: '' as never })],
-  ['user word that says nothing', word({ billed: null })],
+  ['word without a period', word({ billed: null as never, source: 'ai' })],
   ['word from an unknown source', word({ source: 'bot' as never })],
   ['cancel on an impossible day', word({ cancelledOn: '2026-02-30' })],
-  ['cancel by the AI', word({ cancelledOn: '2026-02-28', source: 'ai' })],
   ['cancel of a one-off', word({ billed: 'once', cancelledOn: '2026-02-28' })],
-  ['cancel without a period', word({ billed: null, cancelledOn: '2026-02-28', source: 'ai' })],
   ['import without a name', kept({ name: '' })],
   ['import without content', kept({ raw: '' })],
   ['tickers that are not an object', kept({ tickers: '[]' })],
@@ -374,7 +372,7 @@ test('migration 17 gives every account a palette and an emblem, each its own wit
   expect(new Set(own.map(({ emblem }) => emblem)).size).toBe(3)
 })
 
-test('migration 18 keeps every entry without a purchase time and takes every word the app can say', async () => {
+test('migration 18 keeps every entry without a purchase time and takes one that has it', async () => {
   const db = createDb(fresh())
   await db.migrate(migrations.slice(0, 18))
   await db.write(
@@ -387,17 +385,24 @@ test('migration 18 keeps every entry without a purchase time and takes every wor
   expect(await db.read(q.selectFrom('entry').selectAll())).toMatchObject([
     { time: noon, paidAt: null, memo: 'Cafe Lisboa' },
   ])
+  await db.write(entry({ leg: 'fee', kind: 'fee', quantity: '-1', paidAt: noon - 1 }))
+})
+
+test('migration 19 keeps every word with a period, drops the AI words without one, and lets the AI carry a cancel day', async () => {
+  const db = createDb(fresh())
+  await db.migrate(migrations.slice(0, 19))
   await db.write(
-    entry({ leg: 'fee', kind: 'fee', quantity: '-1', paidAt: noon - 1 }),
+    q.insertInto('institution').values(institution('w1', 'main')),
+    account(manual),
     word({ ref: 'row:1', cancelledOn: '2028-02-29' }),
     word({ ref: 'row:2', billed: 'once' }),
     word({ ref: 'row:3', billed: 'year', source: 'ai' }),
-    word({ ref: 'row:4', billed: null, source: 'ai' }),
+    word({ ref: 'row:4', billed: null as never, source: 'ai' }),
   )
-  expect(await db.read(q.selectFrom('billing').select('billed').orderBy('ref'))).toEqual([
-    { billed: 'month' },
-    { billed: 'once' },
-    { billed: 'year' },
-    { billed: null },
-  ])
+  const words = () => db.read(q.selectFrom('billing').selectAll().orderBy('ref'))
+  const before = await words()
+  await db.migrate(migrations)
+  expect(await words()).toEqual(before.slice(0, 3))
+  await db.write(word({ ref: 'row:5', billed: 'year', cancelledOn: '2026-03-01', source: 'ai' }))
+  expect(await words()).toHaveLength(4)
 })

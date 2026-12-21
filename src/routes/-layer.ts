@@ -6,6 +6,7 @@ import type { AccountView, InstitutionView, Position } from '../data/portfolio.t
 import type { Account, Address, Day, Institution, ManualAccount } from '../data/schema.ts'
 import type { Period } from '../data/streams.ts'
 import type { LegKey } from '../data/transfers.ts'
+import type { Line } from './-subscriptions.ts'
 
 export type ManualView = Extract<AccountView, { kind: 'manual' }>
 
@@ -36,6 +37,7 @@ export type Prompt =
       cancelledOn: Day | null
     }
   | { kind: 'cancelled'; movement: MovementKey; title: string; period: Period }
+  | { kind: 'check-subscriptions'; lines: readonly Line[] }
   | { kind: 'note'; movement: MovementKey; title: string; note: string | null }
   | { kind: 'add-category' }
   | { kind: 'edit-category' | 'remove-category'; category: CategoryRow }
@@ -89,7 +91,7 @@ export function next(layer: Layer, event: Event): Layer {
 const layer = store<Layer>(none)
 const send = (event: Event) => layer.set(next(layer.get(), event))
 
-export const useLayer = layer.use
+export const useLayer = layer.useValue
 export const ask = (prompt: Prompt) => send({ type: 'ask', prompt })
 export const load = (files: readonly File[], institutionId?: string, accountId?: string) =>
   files.length &&

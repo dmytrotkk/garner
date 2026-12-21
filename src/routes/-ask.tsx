@@ -1,4 +1,4 @@
-import { day, plural, sentence, short } from '../core/format.ts'
+import { day, listed, plural, sentence, short } from '../core/format.ts'
 import { type Exchange, exchanges } from '../data/roles.ts'
 import type { Currency } from '../data/settings.ts'
 import { Button } from '../ui/button.tsx'
@@ -9,8 +9,8 @@ import { line, rule } from '../ui/grid.tsx'
 import { Menu, menuUnder } from '../ui/menu.tsx'
 import { symbols } from '../ui/symbols.ts'
 import { clustered, type Line, What } from './-activity.tsx'
-import { venue } from './-discovery.tsx'
 import { Money } from './-money.tsx'
+import { venue } from './-onchain.tsx'
 
 export type Answer = 'own' | 'external' | Exchange
 
@@ -25,7 +25,8 @@ type Props = {
 const shown = 3
 
 const outcome = (lines: readonly Line[]) => {
-  if (!lines.length) return 'Mine adds it as an account.'
+  const mine = 'Mine adds it to your wallets and net worth, its balance read like theirs.'
+  if (!lines.length) return mine
   const one = lines.length === 1
   const kinds = [
     lines.some(({ kind }) => kind === 'sent') && 'deposit',
@@ -34,10 +35,8 @@ const outcome = (lines: readonly Line[]) => {
   const these = one
     ? 'this transfer becomes a move'
     : `these ${lines.length} transfers become moves`
-  const them = one
-    ? `it a ${kinds.join('')}`
-    : `them ${kinds.map((kind) => `${kind}s`).join(' and ')}`
-  return `Mine adds it as an account: once switched on, ${these} between your wallets. Exchange makes ${them}.`
+  const them = one ? `it a ${kinds.join('')}` : `them ${listed(kinds.map((kind) => `${kind}s`))}`
+  return `${mine} Include it and ${these} between your wallets. Exchange makes ${them}.`
 }
 
 export function Ask({ address, reason, lines, currency, onAnswer }: Props) {
@@ -91,7 +90,7 @@ export function Ask({ address, reason, lines, currency, onAnswer }: Props) {
       <p className="text-dim">{outcome(lines)}</p>
       <div className="flex gap-2">
         <Button variant="secondary" size="sm" onClick={() => onAnswer('own')}>
-          Mine…
+          Mine
         </Button>
         {native ? exchange : <Menu items={venues} trigger={exchange} />}
         <Button variant="secondary" size="sm" onClick={() => onAnswer('external')}>

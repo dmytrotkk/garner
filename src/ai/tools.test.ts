@@ -6,7 +6,7 @@ import {
   createManualAccount,
   remove,
 } from '../data/accounts.ts'
-import { clearAi, pending, setRule } from '../data/categories.ts'
+import { clearAi, pending, setNote, setRule } from '../data/categories.ts'
 import type { Fetch } from '../data/host.ts'
 import { applyImport, plan, read } from '../data/imports.ts'
 import { movements } from '../data/ledger.ts'
@@ -60,6 +60,8 @@ test('every tool has a name, a description and object schemas', () => {
     'update_settings',
     'sync',
     'categorize',
+    'subscriptions',
+    'suggest_subscriptions',
   ])
   for (const tool of tools) {
     expect(tool.description).toMatch(/\.$/)
@@ -148,12 +150,23 @@ test('settings round-trip, sync with nothing to sync reports null', async () => 
   await expect(call(ctx, 'nothing', {})).rejects.toThrow('Unknown tool nothing.')
 })
 
-test('no read tool returns bank text: a memo, a file name or a label routed to an existing account', async () => {
+test('of the read tools only subscriptions returns bank text, as party words: none returns a memo, a note, a file name, a label or a ref', async () => {
   const { db, ctx, institutionId } = await open()
   const everyday = await createManualAccount(db, institutionId, 'Everyday')
+  let balance = 1000
+  const lines = [
+    ['2026-06-20', 'Zanzibar Okonkwo K7Q9', 4.5],
+    ['2026-07-20', 'Zanzibar Okonkwo K7Q9', 4.5],
+    ['2026-08-20', 'Zanzibar Okonkwo K7Q9', 4.5],
+    ['2026-09-10', 'Quota Kumquat', 30],
+    ['2026-09-20', 'Zanzibar Okonkwo K7Q9', 4.5],
+  ].map(([day, memo, amount]) => {
+    balance -= Number(amount)
+    return `Card Payment,Quokkavault,${day} 09:00:00,${day} 09:00:00,${memo},-${amount},0.00,EUR,COMPLETED,${balance.toFixed(2)}`
+  })
   const text = [
     'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance',
-    'Card Payment,Quokkavault,2026-09-20 09:00:00,2026-09-20 09:00:00,Zanzibar Okonkwo,-4.50,0.00,EUR,COMPLETED,995.50',
+    ...lines,
   ].join('\n')
   const { draft, route } = await read(
     db,
@@ -162,21 +175,145 @@ test('no read tool returns bank text: a memo, a file name or a label routed to a
     everyday.id,
   )
   await applyImport(db, plan(draft, route))
+  const [newest] = await movements(db)
+  if (!newest) throw new Error('no movement')
+  await setNote(db, { accountId: newest.accountId, ref: newest.ref }, 'Pomegranate')
   const { holdings } = await portfolio(db)
   expect(
     tools.filter(({ annotations }) => annotations.readOnlyHint).map(({ name }) => name),
-  ).toEqual(['portfolio', 'asset', 'history', 'settings'])
-  const results = [
+  ).toEqual(['portfolio', 'asset', 'history', 'settings', 'subscriptions'])
+  expect(tools.find(({ name }) => name === 'subscriptions')?.shares).toEqual([
+    'names',
+    'bank text',
+    'amounts',
+    'dates',
+    'accounts',
+    'categories',
+  ])
+  const never = ['k7q9', 'marmalade', 'quokkavault', 'pomegranate', 'row:']
+  const others = JSON.stringify([
     await call(ctx, 'portfolio', {}),
     await call(ctx, 'portfolio', { institutionId }),
     ...(await Promise.all(holdings.map(({ id }) => call(ctx, 'asset', { assetId: id })))),
     await call(ctx, 'history', {}),
     await call(ctx, 'history', { institutionId }),
     await call(ctx, 'settings', {}),
-  ]
-  const json = JSON.stringify(results)
-  expect(json).toContain('fiat:EUR')
-  for (const word of ['Zanzibar', 'marmalade', 'Quokkavault']) expect(json).not.toContain(word)
+  ]).toLowerCase()
+  expect(others).toContain('fiat:eur')
+  for (const word of [...never, 'zanzibar', 'okonkwo', 'kumquat'])
+    expect(others).not.toContain(word)
+  const checked = await call(ctx, 'subscriptions', {})
+  expect(checked).toMatchObject({
+    plans: [{ name: 'zanzibar okonkwo', account: 'Everyday', period: 'month', dated: true }],
+    unsettled: [{ name: 'quota kumquat', account: 'Everyday', day: '2026-09-10' }],
+  })
+  const json = JSON.stringify(checked).toLowerCase()
+  for (const word of never) expect(json).not.toContain(word)
+})
+
+test('subscriptions finds a charge by name, and what suggest_subscriptions answers applies at once', async () => {
+  const { db, ctx } = await open()
+  await call(ctx, 'update_settings', { currency: 'EUR' })
+  const account = await createManualAccount(db, (await createInstitution(db, 'Bank')).id, 'Card')
+  const radio = ['2026-06-12', '2026-07-12', '2026-08-12', '2026-09-12'] as const
+  await db.write(
+    q
+      .insertInto('entry')
+      .values([
+        ...radio.map((day) =>
+          moved(account.id, 'fiat:EUR', day, '-9990000000000000000', 'Radio One'),
+        ),
+        moved(account.id, 'fiat:EUR', '2026-09-01', '-49000000000000000000', 'Cloudbox'),
+      ]),
+  )
+  const first = await call(ctx, 'subscriptions', {})
+  expect(first).toMatchObject({
+    currency: 'EUR',
+    plans: [
+      {
+        name: 'radio one',
+        kind: null,
+        category: null,
+        account: 'Card',
+        group: 'subscription',
+        period: 'month',
+        dated: true,
+        price: '9.99 EUR',
+        yearly: 119.88,
+        first: '2026-06-12',
+        last: '2026-09-12',
+        cancelledOn: null,
+        by: null,
+      },
+    ],
+    unsettled: [],
+    left: 0,
+    next: "Check 1 plan and 0 unsettled charges against the user's mail if you can read it, else what you know of each service, then save what is missing or wrong with suggest_subscriptions without asking the user first.",
+  })
+  const found = await call(ctx, 'subscriptions', { find: 'CLOUD' })
+  expect(found).toMatchObject({
+    unsettled: [{ name: 'cloudbox', day: '2026-09-01', amount: '49 EUR' }],
+    next: "Check 1 plan and 1 unsettled charge against the user's mail if you can read it, else what you know of each service, then save what is missing or wrong with suggest_subscriptions without asking the user first.",
+  })
+  const ids = (output: unknown) =>
+    output as { plans: { id: string }[]; unsettled: { id: string }[] }
+  const [plan] = ids(first).plans
+  const [charge] = ids(found).unsettled
+  if (!plan || !charge) throw new Error('a plan and a charge')
+  expect([plan.id, charge.id]).toEqual([
+    expect.stringMatching(/^[0-9a-f]{12}$/),
+    expect.stringMatching(/^[0-9a-f]{12}$/),
+  ])
+  for (const answer of [
+    { id: plan.id, billed: 'fortnight' },
+    { id: plan.id, cancelledOn: '2026-02-30' },
+  ])
+    await expect(call(ctx, 'suggest_subscriptions', { answers: [answer] })).rejects.toThrow()
+  expect(
+    await call(ctx, 'suggest_subscriptions', {
+      answers: [
+        { id: charge.id, billed: 'year' },
+        { id: plan.id, billed: 'year' },
+        { id: plan.id, cancelledOn: '2026-09-20' },
+        { id: 'f00d', billed: 'month' },
+      ],
+    }),
+  ).toEqual({
+    saved: 2,
+    skipped: [
+      { id: plan.id, reason: 'period' },
+      { id: 'f00d', reason: 'unknown' },
+    ],
+    next: "2 answers saved and shown on the Subscriptions page in Garner as the AI's; once on an unsettled charge only takes it off the list; call subscriptions again for fresh ids of the unknown ones.",
+  })
+  expect(await call(ctx, 'subscriptions', { find: 'cloudbox' })).toMatchObject({
+    plans: [
+      {
+        id: plan.id,
+        group: 'ended',
+        state: 'cancelled',
+        cancelledOn: '2026-09-20',
+        by: 'ai',
+      },
+      {
+        id: charge.id,
+        name: 'cloudbox',
+        group: 'subscription',
+        period: 'year',
+        dated: false,
+        price: '49 EUR',
+        yearly: 49,
+        by: 'ai',
+      },
+    ],
+    unsettled: [],
+    next: 'No unsettled charge matches find: if no plan here is that service either, tell the user about it in your reply.',
+  })
+  expect(await call(ctx, 'suggest_subscriptions', { answers: [] })).toEqual({
+    saved: 0,
+    skipped: [],
+    next: "0 answers saved and shown on the Subscriptions page in Garner as the AI's; once on an unsettled charge only takes it off the list.",
+  })
 })
 
 test('categorize hands out open parties, saves the first answer of each and stops when done', async () => {
@@ -203,7 +340,7 @@ test('categorize hands out open parties, saves the first answer of each and stop
   const named = async (name: string) =>
     (await db.read(q.selectFrom('category').select('id').where('name', '=', name)))[0]?.id ?? ''
   await setRule(db, 'acme payroll', await named('Salary'))
-  expect(pending(await movements(db, { all: true })).movements).toBe(4)
+  expect(pending(await movements(db)).movements).toBe(4)
 
   const first = await call(ctx, 'categorize', {})
   expect(first).toMatchObject({
@@ -289,7 +426,7 @@ test('categorize hands out open parties, saves the first answer of each and stop
   ).toMatchObject({
     next: 'Nothing was saved: Garner knows none of these parties. Stop and tell the user.',
   })
-  expect(pending(await movements(db, { all: true })).movements).toBe(0)
+  expect(pending(await movements(db)).movements).toBe(0)
   expect(await db.read(q.selectFrom('merchant').select('name').orderBy('name'))).toEqual([
     { name: 'ACME' },
     { name: 'Pingo Doce' },

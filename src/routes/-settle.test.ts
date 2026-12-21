@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Size } from '../ui/stat-card.tsx'
-import { full, settle } from './-settle.ts'
+import { full, settle, sizeFor } from './-settle.ts'
 
 const every: readonly Size[] = ['small', 'medium', 'large', 'wide']
 const tile = (size: Size, sizes = every) => ({ size, sizes })
@@ -57,4 +57,25 @@ test('the grid ends on a full row whenever the sizes allow one', () => {
     const fits = choices.some((chosen) => full(settle(chosen.map(fixed))))
     expect(full(settle(tiles))).toBe(fits)
   }
+})
+
+test('tiles pinned to one size keep it and leave a row half open', () => {
+  const wallets = (count: number) => Array.from({ length: count }, () => fixed('medium'))
+  for (const count of [1, 3, 5])
+    expect(sizesOf(settle([fixed('wide'), fixed('large'), ...wallets(count)]))).toEqual([
+      'wide',
+      'large',
+      ...sizesOf(wallets(count)),
+    ])
+})
+
+test('a list takes the smallest of its sizes that holds every row, else none', () => {
+  const listed: readonly Size[] = ['medium', 'large']
+  expect([1, 3, 4, 7, 8].map((rows) => sizeFor(listed, rows))).toEqual([
+    'medium',
+    'medium',
+    'large',
+    'large',
+    undefined,
+  ])
 })

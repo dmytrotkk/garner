@@ -7,9 +7,9 @@ import { type Format, type Item, Rows, tint } from './frame.tsx'
 
 export type Node = { key: string; label: string; hue: Hue | undefined; items?: readonly Item[] }
 
-export type Link = { from: string; to: string; value: number }
+type Link = { from: string; to: string; value: number }
 
-export type Graph = { nodes: readonly Node[]; links: readonly Link[] }
+type Graph = { nodes: readonly Node[]; links: readonly Link[] }
 
 type Props = Graph & { format: Format; compact: ((value: number) => string) | undefined }
 
@@ -384,7 +384,7 @@ export function SankeyChart({ nodes, links, format, compact }: Props) {
   const hover = { focus, set: setFocus }
   const scene = size.width > 0 && size.height > 0 ? layout({ nodes, links }, size) : undefined
   return (
-    <div ref={ref} className="chart size-full motion-safe:animate-reveal">
+    <div ref={ref} className="size-full">
       {scene && (
         <Base.Provider delay={0} closeDelay={0}>
           <svg width={size.width} height={size.height} role="img" aria-label="Money flow">

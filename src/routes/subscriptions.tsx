@@ -15,10 +15,11 @@ import { Page, Section, Stat } from '../ui/page.tsx'
 import { Blank, Tile } from '../ui/tile.tsx'
 import { subscriptionCommands } from './-commands.tsx'
 import { root } from './-data.ts'
+import { ask } from './-layer.ts'
 import { Money, sum } from './-money.tsx'
 import { linked, tileOf } from './-movements.tsx'
 import { EstimateCard, estimating } from './-subscription-cards.tsx'
-import { estimated, grouped, type Line, monthlyOf, periodLabels } from './-subscriptions.ts'
+import { byAi, estimated, grouped, type Line, monthlyOf, periodLabels } from './-subscriptions.ts'
 import { timeOf } from './-tile.tsx'
 
 export const Route = createFileRoute('/subscriptions')({ component: Subscriptions })
@@ -33,10 +34,14 @@ function Name({ line: { row, party, subscription } }: { line: Line }) {
   const { life, cancelledOn } = subscription
   const merchant = merchants.find(({ id }) => id === linked(row))
   const tile = tileOf(merchant, byCategory.get(filed(row)))
+  const note = byAi(subscription)
   return (
     <span className="flex min-w-0 items-center gap-3">
       {tile ? <Tile {...tile} size="sm" /> : <Blank />}
-      <span className="truncate font-medium">{party.name}</span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate font-medium">{party.name}</span>
+        {note && <span className="truncate text-caption text-dim">{note}</span>}
+      </span>
       {cancelledOn && life.state !== 'cancelled' && (
         <span className="shrink-0 text-negative">Charged after {day(timeOf(cancelledOn))}</span>
       )}
@@ -118,26 +123,28 @@ const past: readonly Column<Line>[] = [
   {
     id: 'state',
     header: 'State',
-    cell: ({ subscription }) => (subscription.life.state === 'cancelled' ? 'Cancelled' : 'Ended'),
+    cell: ({ subscription: { life } }) =>
+      life.state === 'cancelled' ? 'Cancelled' : life.state === 'once' ? 'Not recurring' : 'Ended',
     sort: ({ subscription }) => subscription.life.state,
     width: 'sm',
     end: true,
   },
 ]
 
-type Dismissed = { name: string; said: Said }
+type Answered = { title: string; said: Said }
 
 function Subscriptions() {
   const data = root.useLoaderData()
   const { db } = root.useRouteContext()
   const router = useRouter()
-  const [dismissed, setDismissed] = useState<Dismissed>()
+  const [answered, setAnswered] = useState<Answered>()
   const { groups, estimate } = useMemo(() => {
     const groups = grouped(data, Date.now())
     return { groups, estimate: estimated(groups, dayOf(Date.now())) }
   }, [data])
-  const { subscriptions, bills, possible, ended } = groups
+  const { subscriptions, bills, ended, once } = groups
   const counted = [...subscriptions, ...bills]
+  const over = [...ended, ...once]
   const withBills = bills.length ? ' with bills' : ''
   const next = counted
     .filter(({ subscription }) => subscription.life.state === 'running')
@@ -147,13 +154,15 @@ function Subscriptions() {
     <Money value={{ amount, currency: data.context.currency }} live={live} />
   )
   const answer = async ({ row, party }: Line, word: UserWord) => {
-    const said = await say(db, row, word)
-    setDismissed(word.billed === 'once' ? { name: party.name, said } : undefined)
+    const said = await say(db, data.rows, row, word)
+    setAnswered(
+      word.billed === 'once' ? { title: `${party.name} is not recurring`, said } : undefined,
+    )
     await router.invalidate()
   }
-  const back = async ({ said }: Dismissed) => {
+  const back = async ({ said }: Answered) => {
     await undo(db, said)
-    setDismissed(undefined)
+    setAnswered(undefined)
     await router.invalidate()
   }
   const table = (rows: readonly Line[], over = false) => (
@@ -173,27 +182,34 @@ function Subscriptions() {
   return (
     <Page
       title="Subscriptions"
+      action={
+        <Button
+          size="sm"
+          onClick={() => ask({ kind: 'check-subscriptions', lines: [...counted, ...over] })}
+        >
+          Check with AI
+        </Button>
+      }
       empty={
         !counted.length &&
-        !possible.length &&
-        !ended.length &&
+        !over.length &&
         'Nothing recurring yet. Import a statement of at least three months.'
       }
       notices={
-        dismissed
+        answered
           ? [
               {
-                key: 'dismissed',
+                key: 'answered',
                 node: (
                   <Notice
                     icon={Undo2}
-                    title={`${dismissed.name} is not recurring`}
+                    title={answered.title}
                     action={
-                      <Button variant="secondary" size="sm" onClick={() => back(dismissed)}>
+                      <Button variant="secondary" size="sm" onClick={() => back(answered)}>
                         Undo
                       </Button>
                     }
-                    onClose={() => setDismissed(undefined)}
+                    onClose={() => setAnswered(undefined)}
                   />
                 ),
               },
@@ -221,8 +237,7 @@ function Subscriptions() {
           {table(bills)}
         </Section>
       )}
-      {possible.length > 0 && <Section title="Possible">{table(possible)}</Section>}
-      {ended.length > 0 && <Section title="Ended">{table(ended, true)}</Section>}
+      {over.length > 0 && <Section title="Ended">{table(over, true)}</Section>}
     </Page>
   )
 }

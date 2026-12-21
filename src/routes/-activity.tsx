@@ -8,12 +8,14 @@ import { type Column, DataTable, type Fold, type Group } from '../ui/data-table.
 import { Section } from '../ui/page.tsx'
 import { Segmented } from '../ui/segmented.tsx'
 import { Tile } from '../ui/tile.tsx'
-import { marks } from './-discovery.tsx'
-import { Amount, Money } from './-money.tsx'
+import { Money } from './-money.tsx'
+import { marks, sum } from './-onchain.tsx'
 
 type Kind = Effect<unknown, unknown>['kind']
 
 type Coin = { amount: number | null; symbol: string | null }
+
+type Sums = { in: number; out: number; gas: number; unpriced: number }
 
 export type Line = {
   id: string
@@ -24,13 +26,14 @@ export type Line = {
   out: readonly Coin[]
   into: readonly Coin[]
   value: number | null
+  sums: Sums
   quiet: boolean
   actions: readonly Action[]
 }
 
 type Cluster = Line & { count: number }
 
-const verbs: Record<Kind, string> = {
+export const verbs: Record<Kind, string> = {
   swap: 'Swapped',
   move: 'Moved',
   reward: 'Earned',
@@ -38,18 +41,7 @@ const verbs: Record<Kind, string> = {
   withdrawal: 'Withdrew',
   received: 'Received',
   sent: 'Sent',
-  fee: 'Paid',
-}
-
-const flows: Record<Kind, 'in' | 'out' | 'fees' | null> = {
-  swap: null,
-  move: null,
-  reward: 'in',
-  deposit: 'out',
-  withdrawal: 'in',
-  received: 'in',
-  sent: 'out',
-  fee: 'fees',
+  fee: 'Signed',
 }
 
 const shows = [
@@ -88,6 +80,13 @@ const merge = (all: readonly Coin[], more: readonly Coin[]) =>
     return { ...coin, amount: coin.amount === null || add === null ? null : coin.amount + add }
   })
 
+const added = (a: Sums, b: Sums): Sums => ({
+  in: a.in + b.in,
+  out: a.out + b.out,
+  gas: a.gas + b.gas,
+  unpriced: a.unpriced + b.unpriced,
+})
+
 export const clustered = (lines: readonly Line[]) =>
   [...Map.groupBy(lines, keyOf).values()].flatMap((group): Cluster[] => {
     const [first] = group
@@ -102,6 +101,7 @@ export const clustered = (lines: readonly Line[]) =>
               (sum, { value }) => (sum === null || value === null ? null : sum + value),
               0,
             ),
+            sums: group.map(({ sums }) => sums).reduce(added),
             count: group.length,
           },
         ]
@@ -111,22 +111,18 @@ export const clustered = (lines: readonly Line[]) =>
 const quiet: Fold<Cluster> = {
   when: ({ quiet, value }) => quiet || (value !== null && value < dust),
   label: (count) =>
-    plural(count, 'fee, small amount or unsought token', 'fees, small amounts and unsought tokens'),
+    plural(
+      count,
+      'signature, small amount or token you never asked for',
+      'signatures, small amounts and tokens you never asked for',
+    ),
 }
 
 const coins = (list: readonly Coin[]) =>
-  list.map(({ amount, symbol }, index) => (
-    <Fragment key={`${symbol} ${amount}`}>
+  list.map((coin, index) => (
+    <Fragment key={`${coin.symbol} ${coin.amount}`}>
       {index > 0 && ', '}
-      {amount === null ? (
-        'an unlisted token'
-      ) : symbol ? (
-        <Amount value={amount} symbol={symbol} />
-      ) : (
-        <>
-          <Amount value={amount} /> of an unlisted token
-        </>
-      )}
+      {sum(coin)}
     </Fragment>
   ))
 
@@ -179,8 +175,7 @@ export function Activity({ lines, currency }: Props) {
     by: 'date',
     of: ({ time }) => monthOf(time),
     head: (key, inside) => {
-      const total = (flow: 'in' | 'out' | 'fees') =>
-        inside.reduce((sum, row) => (flows[row.kind] === flow ? sum + (row.value ?? 0) : sum), 0)
+      const total = inside.map(({ sums }) => sums).reduce(added)
       return (
         <span className="flex flex-col gap-0.5">
           <span className="font-medium">{month(Date.parse(`${key}-01`))}</span>
@@ -191,9 +186,12 @@ export function Activity({ lines, currency }: Props) {
                 'transaction',
               )}
             </span>
-            {figure('In', total('in'))}
-            {figure('Out', total('out'))}
-            {figure('Fees', total('fees'))}
+            {figure('In', total.in)}
+            {figure('Out', total.out)}
+            {figure('Gas', total.gas)}
+            {total.unpriced > 0 && (
+              <span className="text-dim">{plural(total.unpriced, 'amount')} without a price</span>
+            )}
           </span>
         </span>
       )
@@ -218,6 +216,7 @@ export function Activity({ lines, currency }: Props) {
   ]
   return (
     <Section
+      id="transactions"
       title="Transactions"
       empty={!lines.length && 'Nothing read yet.'}
       action={

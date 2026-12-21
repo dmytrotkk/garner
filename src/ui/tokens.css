@@ -91,21 +91,11 @@
   --blur-veil: 2px;
   --blur-bar: 8px;
 
-  --animate-reveal: reveal 900ms cubic-bezier(0.2, 0, 0, 1) both;
   --animate-spin: spin 1200ms linear infinite;
 
   @keyframes spin {
     to {
       transform: rotate(360deg);
-    }
-  }
-
-  @keyframes reveal {
-    from {
-      clip-path: inset(0 100% 0 0);
-    }
-    to {
-      clip-path: inset(0 0 0 0);
     }
   }
 

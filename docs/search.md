@@ -295,13 +295,13 @@ The reading is a fixed point, pinned by a test: `reading(parse(reading(q)))` equ
 `holds` compiles the facets once per query:
 - a period to millisecond bounds over `time`, both UTC days inclusive;
 - an amount or a range to bigint comparisons of `|quantity|`, the row's own asset net of its fee legs, as the Amount column prints it: `over 50` matches 60 EUR and 60 USD alike, and the word `eur` narrows to EUR rows; under a fee flag the fee itself is compared, so `fees over 5` finds a fee above 5 and not a payment above 5;
-- the flags, from `internal(row, type)` and `spends(row, type)`, moved into `src/data/spending.ts` and called by `months()` and the Movements table's fold:
+- the flags, from `internal(row, type)` and `spends(row, type)`, moved into `src/data/spending.ts` and called by `totalsOf` and the Movements table's fold:
   - `spent`: not a trade, not internal, and an expense category in either sign or no category with money out: the month header's Spent rows;
   - `received`: not a trade, not internal, money in: the header's In;
   - `uncategorized`: not a trade, no category (assignment `open`, or `unsure`, where the AI had no answer), and not a paired transfer (`uncategorized` in `ledger.ts`);
   - `fees` and its four kinds: `feeOf(row, type)` gives a fee, of that kind (`ledger.md`, Fees on Home).
 
-`internal` is the Movements table's fold test and `months()`'s: a paired transfer, or a movement under a `transfer` category, Loans included. Search agrees with the month headers by construction.
+`internal` is the Movements table's fold test and `totalsOf`'s: a paired transfer, or a movement under a `transfer` category, Loans included. Search agrees with the month headers by construction.
 
 ### The total
 
@@ -327,7 +327,7 @@ It is in the display currency at each movement's day, shown whatever the currenc
 - title: the reading;
 - action: a secondary `sm` Button, Edit search, calling `refine(q)`;
 - `Summary`: the total first (Spent, Received, Net or Fees), then Movements, Average, Last seen;
-- `Section` Movements: `Movements` with `accounts` and `open`, so no match hides in a fold, grouped by month with each month's Spent, In and Out over the matches (`months(db, rows)`), 50 at a time; under a fee flag each month shows its Fees instead, and a Fee column takes the place of Category, which says little about a fee and left no room for both in a narrow window;
+- `Section` Movements: `Movements` with `accounts` and `open`, so no match hides in a fold, grouped by month with each month's Spent, In and Out over the matches (`totalsOf(rows, context)`), 50 at a time; under a fee flag each month shows its Fees instead, and a Fee column takes the place of Category, which says little about a fee and left no room for both in a narrow window;
 - empty: the section's line `Nothing found.`, a sentence as on every page.
 
 **Keyboard.** Up and Down move, Enter runs, Esc closes, Cmd+K toggles. Digits, `.` and `,` always type. The first row is always highlighted, so Enter on `march` opens the period and on `revolut` the institution. Opened by Edit search, the palette selects its text: typing replaces it, Left or Right edits it.
@@ -349,7 +349,7 @@ Changed:
 - `src/ui/palette.tsx`: `find` and `initial`, a seeded query selected; `quick`, the digit handler and the `Kbd` hint go; the 20px slot, `text-nav`, a right end that never shrinks. `src/ui/command.ts`: `icon` gains a tile form, `{ tile: { hue, icon } | null }`, null being the empty `fill` square (`Blank` in `tile.tsx`) (decision 10).
 - `src/routes/-layer.ts`: the seeded palette arm and `refine`. `src/routes/__root.tsx`: the loader returns `rows` and `context`; `Palette` gets `find={useFind(commands)}`, its seed and the placeholder. `src/routes/index.tsx`: Home takes both through `parentMatchPromise`, dropping its own reads.
 - `src/routes/-commands.tsx`: Merchants and Categories from the root's data, about 22 lines, and Go to's Movements and keywords (decisions 2 and 12); ids keep, so `MenuBar` still finds its commands.
-- `src/data/spending.ts`: `internal` and `spends`, used by `months()`. `src/routes/-movements.tsx`: the fold on `internal`; `kinds` exported.
+- `src/data/spending.ts`: `internal` and `spends`, used by `totalsOf`. `src/routes/-movements.tsx`: the fold on `internal`; `kinds` exported.
 - `src/routes/-cashflow.tsx`: `label` becomes `named`, about 7 lines fewer. `src/data/ledger.ts`: `partyOf` calls `plain`. `src/ui/combobox.tsx`, in 28d.
 - Docs: `foundation.md` (step 28; Later drops the pasted address, which 28a closes), `design.md` (the palette rule, the results page, Categorize's ranking sentence, the Combobox's matching), `ledger.md` (the flags and native amounts in Categories, spending), `ai.md` (one line: search stays local).
 
@@ -378,7 +378,7 @@ Tests, synthetic only, `host/fresh.ts` where a database is needed:
   - `82` takes 82.99 and refuses 83; `82.5`, `12,50`, `1,200`, `2,000`, `1.234,56`, `0.005`, `0,500`; `0042` a word; `over 50` refuses 50.00; `50 to 100` takes 100.00 and refuses 100.01; `50-100`, `50 - 100` and a U+2013 between digits read as `50 to 100`, `"10-20"` as words;
   - `feb 30`, `feb 29`, `20 oct`, `oct 1-15`; stop words; curly and unterminated quotes; `marco` stays a word; every reading a fixed point with no dash, `Pingo Doce` keeping its case; `literal` on `march`, `q3 2025`, `21345 678 123` and an unseen word;
   - the predicates: each flag on paired, transfer-category, refund, fee-only, trade and open rows; periods at both edges, a 23:30 UTC row on Oct 31 in October; amounts and ranges at both bounds.
-- `src/routes/-search.test.ts`: every part of the movement text matches, a plain transfer's kind adds no word, amount and date are never text; extending a query never reorders survivors; on a `fresh` database Spent equals the summed `months()` Spent less internal fees and short-pair shortfalls, Received the summed In, and Net leaves out paired legs.
+- `src/routes/-search.test.ts`: every part of the movement text matches, a plain transfer's kind adds no word, amount and date are never text; extending a query never reorders survivors; on a `fresh` database Spent equals the summed `totalsOf` Spent less internal fees and short-pair shortfalls, Received the summed In, and Net leaves out paired legs.
 - `src/routes/-layer.test.ts`: `search` toggles with a blank seed, `refine` opens a seeded palette from none only, and neither acts over a prompt.
 
 ## Decisions
@@ -395,7 +395,7 @@ Answered by Dmytro on 2026-10-21: every one as recommended.
 8. **Correcting a reading.** (a) Quotes, plus the words row, about 15 lines. (b) Quotes only. Recommended: (a).
 9. **Flags.** (a) Spent, received, uncategorized, as the month headers count them: a Loans or Transfers row is neither spent nor received, so `received simao` leaves out repayments under Loans, which `simao` counts in its Net. (b) Also refunds and to confirm. (c) As (a), `received` taking Loans, unlike the headers' In. `uncategorized` is everything without a category, so it opens what the Movements card on Home counts. The categorize notice counts the part an AI app can still answer: not what it was already unsure of, nor a payment whose text is only a number. Until 2026-12-14 the flag left out the unsure ones and counted paired transfers. Recommended: (a); `received` with a category's name gives its refunds, and Home lists what waits. Fee flags joined on 2026-12-14, on Dmytro's yes, so the Fees card on Home opens exactly the fees it counts.
 10. **Palette leads.** (a) Movement and category rows lead with their `sm` `Tile` as in the table and Categorize, a movement with neither merchant nor category with the table's empty `fill` square: `Command.icon` gains a tile form, no token. Merchants keep their kind icon: the root holds no merchant's category. (b) Plain icons, that movement taking `DashedLineCircleIcon`. Also the window field's search icon in the input. Recommended: (a) and the icon.
-11. **Order and home.** Step 28 ahead of 25 Budgets, which kept migration 16 then and takes 18 since Discovery (step 29b) and card looks (step 23v) took 16 and 17. The design lands as `docs/search.md`, a fifth source-of-truth doc, not split into `design.md` and `ledger.md`. Recommended: both.
+11. **Order and home.** Step 28 ahead of 25 Budgets, which kept migration 16 then and takes 20 since Discovery (step 29b) and card looks (step 23v) took 16 and 17 and subscriptions (step 31) 18 and 19. The design lands as `docs/search.md`, a fifth source-of-truth doc, not split into `design.md` and `ledger.md`. Recommended: both.
 12. **One matcher for the palette and Categorize.** Categorize's hints rank with its keywords and a hit inside a word no longer matches; typing shows at most 5 rows per palette group, today every match. Go to rows gain keywords for what their pages hold, about 5 lines: Home money flow, transfers, confirm (routes went with its table, 2026-12-14); Categories merchants, rules; Settings currency, privacy, connect. Recommended: both, in 28a.
 13. **28d now or later.** Every `Combobox` on the same matcher, about 15 lines. Recommended: now.
 
@@ -418,9 +418,9 @@ Each step ends with `bun check` and `bun test` green, a browser pane check on th
 - About 190 lines added, 15 removed.
 
 **28c. Periods, amounts and flags.**
-- Scope: the whole `parse`, the sentence `reading`, `literal`, `holds`; `internal` and `spends` in `spending.ts`, shared with `months()` and the Movements table's fold; the Spent and Received totals; the words row; `named` behind Money flow's period name.
+- Scope: the whole `parse`, the sentence `reading`, `literal`, `holds`; `internal` and `spends` in `spending.ts`, shared with `totalsOf` and the Movements table's fold; the Spent and Received totals; the words row; `named` behind Money flow's period name.
 - Files: `src/data/` `query.ts` and its test, `spending.ts`; `src/routes/` `-search.tsx` and its test, `movements.tsx`, `-movements.tsx`, `-cashflow.tsx`; docs including `ledger.md`.
-- Done when: the query tests pass, the fixed point and the Spent agreement with `months()` included.
+- Done when: the query tests pass, the fixed point and the Spent agreement with `totalsOf` included.
 - Try it: `spent last month`, `uncategorized`, `over 100 this year`, `aug to oct`, `march` and `"march"`, a Sample Bank amount.
 - About 265 lines added, 30 removed.
 

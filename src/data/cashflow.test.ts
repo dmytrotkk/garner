@@ -7,7 +7,7 @@ import { movements } from './ledger.ts'
 import { createMerchant, identify, merchantKinds } from './merchants.ts'
 import { type Day, q } from './schema.ts'
 import { setSetting } from './settings.ts'
-import { months, valuation } from './spending.ts'
+import { totalsOf, valuation } from './spending.ts'
 import { decide } from './transfers.ts'
 
 const entry = (accountId: string, day: Day, amount: string, memo: string, assetId = 'fiat:EUR') =>
@@ -77,7 +77,7 @@ const sorted = (edges: readonly ReturnType<typeof edge>[]) =>
 
 test('the account view: sources left, sinks right, other own accounts as leaves, kept closes', async () => {
   const { db, ids, merchant } = await sketch()
-  const rows = await movements(db, { all: true })
+  const rows = await movements(db)
   const context = await valuation(db, rows)
   const flow = cashflow(rows, october, { kind: 'account', accountId: 'rev' }, owners, context)
   expect(flow.unpriced).toBe(0)
@@ -111,7 +111,7 @@ test('the account view: sources left, sinks right, other own accounts as leaves,
 
 test('the institution view folds its accounts, skips moves inside it, its sinks add up to spent', async () => {
   const { db, ids, merchant } = await sketch()
-  const rows = await movements(db, { all: true })
+  const rows = await movements(db)
   const context = await valuation(db, rows)
   const view = (institutionId: string) =>
     cashflow(rows, october, { kind: 'institution', institutionId }, owners, context)
@@ -126,7 +126,7 @@ test('the institution view folds its accounts, skips moves inside it, its sinks 
       edge('institution:i1', 'out:kept', 1580),
     ]),
   )
-  const spent = (await months(db, rows)).totals['2026-10']?.spent
+  const spent = totalsOf(rows, context)['2026-10']?.spent
   const sinks = [view('i1'), view('i2')]
     .flatMap(({ edges }) => edges)
     .filter(({ to }) => to.startsWith('out:category:') || to === 'out:none')
@@ -136,7 +136,7 @@ test('the institution view folds its accounts, skips moves inside it, its sinks 
 
 test('the institution view and the range', async () => {
   const { db, ids } = await sketch()
-  const rows = await movements(db, { all: true })
+  const rows = await movements(db)
   const context = await valuation(db, rows)
   const i2 = cashflow(rows, october, { kind: 'institution', institutionId: 'i2' }, owners, context)
   expect(i2.edges).toEqual(
@@ -196,7 +196,7 @@ test('both ways of a transfer show, fees and shortfalls go to no category, unpri
   )
   await decide(db, key(out), { state: 'paired', with: key(got) })
   await decide(db, key(sent), { state: 'paired', with: key(back) })
-  const rows = await movements(db, { all: true })
+  const rows = await movements(db)
   const context = await valuation(db, rows)
   const pairs = new Map([
     ['a', 'x'],
@@ -246,7 +246,7 @@ test('refunds net per category, open rows do not, small categories fold into oth
   const list = await categories(db)
   const id = (name: string) => list.find((category) => category.name === name)?.id ?? ''
   for (const name of names) await setRule(db, name.toLowerCase(), id(name))
-  const moved = await movements(db, { all: true })
+  const moved = await movements(db)
   const context = await valuation(db, moved)
   const may = { from: '2026-05', to: '2026-05' } as const
   const flow = cashflow(

@@ -50,6 +50,15 @@ function rangeOf(values: readonly number[], base: Base) {
 
 const steps = [1, 2, 3, 6, 12, 24, 60, 120]
 
+export type Coverage = 'full' | 'part' | 'none'
+
+const stretchesOf = (cover: readonly Coverage[], state: Coverage) =>
+  cover.flatMap((each, index) => {
+    if (each !== state || cover[index - 1] === state) return []
+    const end = cover.findIndex((other, at) => at > index && other !== state)
+    return [{ from: Math.max(0, index - 1), to: (end < 0 ? cover.length : end) - 1 }]
+  })
+
 function marksOf(times: readonly number[]) {
   const starts = times.filter((time) => new Date(time).getUTCDate() === 1)
   if (starts.length < 2) {
@@ -100,6 +109,7 @@ type Props = Pointed<number> & {
   layers: readonly Layer[]
   usual?: readonly number[] | undefined
   ahead?: readonly number[] | undefined
+  cover?: readonly Coverage[] | undefined
   base?: Base
   scale?: ((value: number, step: number) => string) | undefined
 }
@@ -111,6 +121,7 @@ export function Trend(props: Props) {
     layers,
     usual = [],
     ahead = [],
+    cover = [],
     base = 'zero',
     scale,
     at,
@@ -126,6 +137,9 @@ export function Trend(props: Props) {
   const { low, high } = rangeOf([...values, ...usual, ...ahead], base)
   const today = values.length - 1
   const crest = values.indexOf(Math.max(...values))
+  const part = stretchesOf(cover, 'part')
+  const none = stretchesOf(cover, 'none')
+  const edges = new Set([...part, ...none].flatMap(({ from, to }) => [from, to]))
   const stepOf = (width: number) => Math.max(1, Math.ceil(times.length / (width / apart)))
   const [first, last] = [sorted[0], sorted.at(-1)]
   const start = times[0] ?? 0
@@ -152,12 +166,16 @@ export function Trend(props: Props) {
         const tall = height >= named
         const ground = height - (tall ? 30 : 12)
         const top = tall ? 20 : 6
+        const melt = (ground - top) / 14
+        const reach = melt * 3
         const along = (time: number) => ((time - start) / length) * width
         const x = (index: number) => along(times[index] ?? start)
         const y = (value: number) => ground - ((value - low) / (high - low || 1)) * (ground - top)
         const step = stepOf(width)
         const kept = values.flatMap((_, index) =>
-          index === 0 || index === crest || (today - index) % step === 0 ? [index] : [],
+          index === 0 || index === crest || edges.has(index) || (today - index) % step === 0
+            ? [index]
+            : [],
         )
         const through = (line: readonly number[]) =>
           kept.map((index) => ({ x: x(index), y: y(line[index] ?? 0) }))
@@ -171,6 +189,12 @@ export function Trend(props: Props) {
         const now = at ?? today
         const spot = { x: x(now), y: y(values[now] ?? 0) }
         const peak = y(values[crest] ?? 0)
+        const cutOf = (stretches: typeof part) =>
+          stretches
+            .map(({ from, to }) => `M${x(from)},${-height}H${x(to)}V${height * 2}H${x(from)}Z`)
+            .join('')
+        const [partly, bare] = [cutOf(part), cutOf(none)]
+        const cut = partly + bare
         const inner = times.filter(
           (time) => along(time) >= inset.mark && along(time) <= width - inset.mark,
         )
@@ -180,8 +204,27 @@ export function Trend(props: Props) {
               <clipPath id={`${id}area`}>
                 <path d={`${line}V${height}H0Z`} />
               </clipPath>
-              <filter id={`${id}melt`} x="0" y="0" width="100%" height="100%">
-                <feGaussianBlur stdDeviation={(ground - top) / 14} />
+              <clipPath id={`${id}known`}>
+                <path
+                  d={`M${-width},${-height}H${width * 2}V${height * 2}H${-width}Z${cut}`}
+                  clipRule="evenodd"
+                />
+              </clipPath>
+              <clipPath id={`${id}part`}>
+                <path d={partly} />
+              </clipPath>
+              <clipPath id={`${id}none`}>
+                <path d={bare} />
+              </clipPath>
+              <filter
+                id={`${id}melt`}
+                filterUnits="userSpaceOnUse"
+                x={-reach}
+                y={-reach}
+                width={width + reach * 2}
+                height={height + reach * 2}
+              >
+                <feGaussianBlur stdDeviation={melt} />
               </filter>
             </defs>
             <g clipPath={`url(#${id}area)`}>
@@ -204,6 +247,7 @@ export function Trend(props: Props) {
                     />
                   ))}
               </g>
+              {cut && <path d={cut} className="fill-surface opacity-60" />}
             </g>
             {tall &&
               marksOf(inner).map(({ time, label }) => (
@@ -244,7 +288,30 @@ export function Trend(props: Props) {
               strokeWidth={1.5}
               strokeLinecap="round"
               strokeLinejoin="round"
+              clipPath={cut ? `url(#${id}known)` : undefined}
             />
+            {partly && (
+              <path
+                d={line}
+                fill="none"
+                stroke={ink(last.hue)}
+                strokeWidth={1.5}
+                strokeDasharray="3 4"
+                strokeLinecap="round"
+                clipPath={`url(#${id}part)`}
+              />
+            )}
+            {bare && (
+              <path
+                d={line}
+                fill="none"
+                stroke={ink(last.hue)}
+                strokeWidth={1.8}
+                strokeDasharray="0.01 4.5"
+                strokeLinecap="round"
+                clipPath={`url(#${id}none)`}
+              />
+            )}
             {tall && scale && crest < today && (
               <text
                 x={Math.max(inset.peak, Math.min(width - inset.peak, x(crest)))}

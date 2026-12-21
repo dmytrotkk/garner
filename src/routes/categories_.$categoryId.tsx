@@ -11,10 +11,13 @@ import { Money } from './-money.tsx'
 import { lastMonths, listed, Movements, Summary } from './-movements.tsx'
 
 export const Route = createFileRoute('/categories_/$categoryId')({
-  loader: async ({ context: { db }, params }) => {
-    const category = (await overview(db)).categories.find(({ id }) => id === params.categoryId)
+  loader: async ({ context: { db }, params, parentMatchPromise }) => {
+    const { loaderData } = await parentMatchPromise
+    if (!loaderData) throw notFound()
+    const { categories } = await overview(db, loaderData.rows)
+    const category = categories.find(({ id }) => id === params.categoryId)
     if (!category) throw notFound()
-    return { category, ...(await listed(db, { categoryId: category.id })) }
+    return { category, ...listed(loaderData, { categoryId: category.id }) }
   },
   component: Category,
 })

@@ -43,7 +43,7 @@ export type Holding = Priced & {
 
 type Worth = { value: number; crypto: number; fiat: number }
 
-export type AccountView = Account & Worth & { cash: boolean; coins: boolean; positions: Position[] }
+export type AccountView = Account & Worth & { cash: boolean; positions: Position[] }
 
 export type InstitutionView = Institution & Worth & { accounts: AccountView[] }
 
@@ -165,7 +165,6 @@ export async function portfolio(db: Db, institutionId?: string) {
       ...accountOf(row),
       ...worth(owned),
       cash: kept.some((line) => currency(line) && !gone.has(`${row.id} ${line.assetId}`)),
-      coins: !kept.every(currency),
       positions: owned.filter(shown).sort(order),
     }
   })
@@ -178,6 +177,6 @@ export async function portfolio(db: Db, institutionId?: string) {
       accounts: byInstitution.get(institution.id) ?? [],
     }))
 
-  const { value: total, crypto, fiat } = worth(held)
-  return { total, crypto, fiat, institutions: views, holdings: rollup(held) }
+  const { value: total, fiat } = worth(held)
+  return { total, fiat, institutions: views, holdings: rollup(held) }
 }

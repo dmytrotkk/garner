@@ -126,6 +126,11 @@ const touchOf = ({ hits, signed, ...row }: TouchRow): Touched => ({
 export const touches = async (db: Db) =>
   (await db.read(q.selectFrom('touch').selectAll().orderBy('block').orderBy('hash'))).map(touchOf)
 
+export const signedAt = async (db: Db) =>
+  (await db.read(q.selectFrom('touch').select('time').where('signed', '=', 1))).map(
+    ({ time }) => time,
+  )
+
 export const unloaded = async (db: Db) =>
   (
     await db.read(

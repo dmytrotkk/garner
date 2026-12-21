@@ -9,10 +9,13 @@ import { root } from './-data.ts'
 import { listed, Movements, Spending, Summary } from './-movements.tsx'
 
 export const Route = createFileRoute('/merchants/$merchantId')({
-  loader: async ({ context: { db }, params }) => {
-    const merchant = (await overview(db)).merchants.find(({ id }) => id === params.merchantId)
+  loader: async ({ context: { db }, params, parentMatchPromise }) => {
+    const { loaderData } = await parentMatchPromise
+    if (!loaderData) throw notFound()
+    const { merchants } = await overview(db, loaderData.rows)
+    const merchant = merchants.find(({ id }) => id === params.merchantId)
     if (!merchant) throw notFound()
-    return { merchant, ...(await listed(db, { merchantId: merchant.id })) }
+    return { merchant, ...listed(loaderData, { merchantId: merchant.id }) }
   },
   component: Merchant,
 })

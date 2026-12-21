@@ -1,38 +1,14 @@
-import { createFileRoute, notFound } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { useMemo } from 'react'
-import { closes, worths } from '../data/history.ts'
-import { importedAt } from '../data/imports.ts'
 import { Page, Section } from '../ui/page.tsx'
-import { boardOf } from './-board.ts'
+import { boardOf, extraOf } from './-board.ts'
 import { root } from './-data.ts'
 import { Proposals } from './-flows.tsx'
 import { useNotices } from './-notices.tsx'
 import { home, Tiles, tilesOf } from './-tiles.tsx'
 
-const priced = 10
-
 export const Route = createFileRoute('/')({
-  loader: async ({ context: { db }, parentMatchPromise }) => {
-    const [{ loaderData }, { points, byAccount }, imported] = await Promise.all([
-      parentMatchPromise,
-      worths(db),
-      importedAt(db),
-    ])
-    if (!loaderData) throw notFound()
-    const { context, holdings } = loaderData
-    const ids = holdings.map(({ id }) => id)
-    const isCash = (id: string) => id.startsWith('fiat:')
-    return {
-      points,
-      byAccount,
-      imported,
-      closes: await closes(
-        db,
-        [...ids.filter(isCash), ...ids.filter((id) => !isCash(id)).slice(0, priced)],
-        context.currency,
-      ),
-    }
-  },
+  loader: ({ context: { db }, parentMatchPromise }) => extraOf(db, parentMatchPromise),
   component: Home,
 })
 

@@ -28,7 +28,7 @@ export async function backfill(
 ): Promise<Price[]> {
   const asked = unfilled.get(db) ?? new Set<string>()
   unfilled.set(db, asked)
-  const rows = await closings(db)
+  const { rows } = await closings(db)
   const stored = await db.read(prices([...rated, ...rows.map(({ canonical }) => canonical)]))
   const moved = Map.groupBy(rows, ({ day }) => day)
   const done = new Set([...asked, ...stored.map(({ assetId, day }) => `${assetId} ${day}`)])

@@ -101,10 +101,10 @@ function Shortcuts() {
       </div>
       <div className="flex items-center gap-3">
         <Button variant="secondary" onClick={() => setAsk('rename')}>
-          Rename…
+          Rename
         </Button>
         <Button variant="secondary" onClick={() => setAsk('delete')}>
-          Delete…
+          Delete
         </Button>
       </div>
       <Dialog

@@ -28,9 +28,9 @@ export function track(history: RouterHistory) {
 const kept = 'sidebar'
 const sidebar = store(localStorage.getItem(kept) !== 'hidden')
 
-export const useSidebar = sidebar.use
+export const useSidebar = sidebar.useValue
 
-export const useTrail = trail.use
+export const useTrail = trail.useValue
 
 export function toggleSidebar() {
   sidebar.set(!sidebar.get())
@@ -41,7 +41,7 @@ const chevron = { className: 'size-6 shrink-0', strokeWidth: 1.5, absoluteStroke
 
 function Arrows() {
   const { history } = useRouter()
-  const { at, end } = trail.use()
+  const { at, end } = trail.useValue()
   return (
     <Glass
       items={[

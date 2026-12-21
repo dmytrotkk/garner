@@ -20,6 +20,12 @@ export const trailing = (day: Day, count: number) =>
     monthOf(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - count + index, 1)),
   )
 
+export const monthsIn = (from: Day, to: Day) =>
+  (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+  Number(to.slice(5, 7)) -
+  Number(from.slice(5, 7)) +
+  1
+
 export const spanOf = (from: string, to: string) =>
   named({
     from: dayOf(startOf(from)),

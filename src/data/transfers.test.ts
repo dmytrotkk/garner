@@ -4,7 +4,7 @@ import { account, coin, institution, migrated, moved } from '../../host/fresh.ts
 import { categories, setRule } from './categories.ts'
 import { movements } from './ledger.ts'
 import { type CanonicalId, q } from './schema.ts'
-import { months } from './spending.ts'
+import { totalsOf, valuation } from './spending.ts'
 import {
   decide,
   forgetRoute,
@@ -199,7 +199,7 @@ async function seeded() {
   })
   const transfers = async () =>
     new Map(
-      (await movements(db, { all: true })).flatMap((row) =>
+      (await movements(db)).flatMap((row) =>
         row.kind === 'transfer' ? [[legKey(row.key), row.transfer] as const] : [],
       ),
     )
@@ -259,8 +259,7 @@ test('only the first transfer leg of a movement pairs, so a refunded fee is neve
         moved('c', eur, '2026-01-06', e('-10').toString(), 'elsewhere'),
       ]),
   )
-  const rows = await movements(db, { accountId: 'c' })
-  const other = rows.find((moved) => moved.memo === 'elsewhere')
+  const other = (await movements(db)).find(({ memo }) => memo === 'elsewhere')
   expect(other?.kind === 'transfer' && other.transfer).toEqual({ state: 'unmatched' })
 })
 
@@ -277,8 +276,8 @@ test('spending counts a pair only by its fees: the fee legs and, for the sender,
     state: 'paired',
     with: keyOf('c', '2026-01-10', '197'),
   })
-  const rows = await movements(db, { all: true })
-  const { totals } = await months(db, rows)
+  const rows = await movements(db)
+  const totals = totalsOf(rows, await valuation(db, rows))
   expect(totals['2026-01']).toEqual({ spent: 6, in: 197, out: 0, categories: { '': 6 } })
 })
 

@@ -99,6 +99,7 @@ test('a price may move with the exchange rate, and a metered bill freely while i
   ]
   expect(found(metered)).toEqual(one('month', metered, '2026-04-12'))
   expect(found([...metered, charge('2026-03-25', '5')])).toEqual([])
+  expect(found([charge('2025-03-12', '5'), ...metered])).toEqual([])
 })
 
 test('a new price joins at its first charge, with another purchase beside it', () => {
@@ -211,7 +212,7 @@ test('the order of charges never matters, and no charge is in two streams', () =
 const told = (...words: (readonly [Charge, Word])[]) =>
   new Map(words.map(([charge, word]) => [keyOf(charge), word]))
 const user = (billed: Period): Word => ({ source: 'user', billed, cancelledOn: null })
-const ai = (billed: Period): Word => ({ source: 'ai', billed })
+const ai = (billed: Period): Word => ({ source: 'ai', billed, cancelledOn: null })
 const proofs = (charges: readonly Charge[], words: ReadonlyMap<string, Word>) =>
   streams(charges, words).map((stream) => [stream.proof.source, chargesOf(stream).length])
 
@@ -292,19 +293,18 @@ test('a user period takes its charges first and the dates look at the rest', () 
   ])
 })
 
-test('an AI period stays a guess until the next charge comes on time at a price of its own', () => {
+test('an AI period stays a guess however its charges fall, and once makes none', () => {
   const [first, second] = at('39.99', '2025-03-03', '2026-03-05')
   if (!first || !second) throw new Error('two charges')
   const words = told([first, ai('year')])
   expect(proofs([first], words)).toEqual([['ai', 1]])
   expect(proofs([first, second], none)).toEqual([])
-  expect(proofs([first, second], words)).toEqual([['dates', 2]])
+  expect(proofs([first, second], words)).toEqual([['ai', 2]])
   const other = charge('2025-09-20', '41.00')
   expect(proofs([first, other, second], words)).toEqual([['ai', 2]])
   const weekly = at('12', '2026-01-02', '2026-01-09')
   expect(proofs(weekly, told([weekly[0] ?? first, ai('week')]))).toEqual([['ai', 2]])
-  for (const billed of ['once', null] as const)
-    expect(proofs([first], told([first, { source: 'ai', billed }]))).toEqual([])
+  expect(proofs([first], told([first, { source: 'ai', billed: 'once' }]))).toEqual([])
 })
 
 test('a word on a proven stream keeps every charge of it, whatever its prices', () => {
@@ -385,14 +385,14 @@ test('the least likely run wins, not the one closest to its dates', () => {
   ])
 })
 
-test('an AI guess keeps to 8%, is no proof across an empty slot, and never takes a charge of a stream', () => {
+test('an AI guess keeps to 8%, crosses an empty slot, and never takes a charge of a stream', () => {
   const first = charge('2025-03-03', '100')
   const next = (amount: string) =>
     proofs(
-      [first, charge('2025-06-20', '500'), charge('2026-03-03', amount)],
+      [first, charge('2025-06-20', '500'), charge('2026-03-05', amount)],
       told([first, ai('year')]),
     )
-  expect(next('108')).toEqual([['dates', 2]])
+  expect(next('108')).toEqual([['ai', 2]])
   expect(next('109.50')).toEqual([['ai', 1]])
   const skipped = at('12.99', '2025-11-23', '2026-01-24')
   expect(proofs(skipped, told([skipped[0] ?? first, ai('month')]))).toEqual([['ai', 2]])

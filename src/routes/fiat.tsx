@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, notFound } from '@tanstack/react-router'
 import { history } from '../data/history.ts'
 import type { AccountView } from '../data/portfolio.ts'
 import { Button } from '../ui/button.tsx'
@@ -13,12 +13,13 @@ import { listed, Movements } from './-movements.tsx'
 import { useNotices } from './-notices.tsx'
 
 export const Route = createFileRoute('/fiat')({
-  loader: async ({ context: { db } }) => {
-    const [past, list] = await Promise.all([
+  loader: async ({ context: { db }, parentMatchPromise }) => {
+    const [{ loaderData }, past] = await Promise.all([
+      parentMatchPromise,
       history(db, { cash: true }),
-      listed(db, { cash: true }),
     ])
-    return { past, ...list }
+    if (!loaderData) throw notFound()
+    return { past, ...listed(loaderData, { cash: true }) }
   },
   component: Fiat,
 })
@@ -43,7 +44,7 @@ function Fiat() {
       empty={!accounts.length && 'No bank accounts yet. Import a statement to start.'}
       action={
         <Button size="sm" onClick={() => importInto()}>
-          Import file…
+          Import file
         </Button>
       }
     >

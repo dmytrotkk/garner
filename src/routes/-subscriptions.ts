@@ -1,13 +1,11 @@
-import { dayMs } from '../core/format.ts'
-import type { Assignable } from '../data/categories.ts'
-import { keyOf } from '../data/ledger.ts'
-import type { MerchantKind } from '../data/merchants.ts'
-import { type Day, monthOf } from '../data/schema.ts'
-import { last, type Period, periods, reachOf } from '../data/streams.ts'
-import { latest, type Subscription, subscriptions } from '../data/subscriptions.ts'
+import { day, dayMs } from '../core/format.ts'
+import { type Day, dayOf, monthOf } from '../data/schema.ts'
+import { type Period, periods, reachOf } from '../data/streams.ts'
+import { type Kept, latest, type Plan, plans, type Subscription } from '../data/subscriptions.ts'
 import { daysOf } from '../data/transfers.ts'
 import type { Route } from './__root.tsx'
 import { type Party, parties } from './-parties.ts'
+import { monthsIn } from './-tile.tsx'
 
 type Data = Pick<(typeof Route)['types']['loaderData'], 'rows' | 'words' | 'context' | 'merchants'>
 
@@ -22,59 +20,54 @@ export const periodLabels: Readonly<Record<Period, string>> = {
   year: 'Yearly',
 }
 
-export type Line = {
-  key: string
-  row: Assignable
-  party: Party
-  subscription: Subscription
-  bill: boolean
-}
+export const byAi = ({
+  proof,
+  by,
+  life,
+  cancelledOn,
+}: Pick<Subscription, 'proof' | 'by' | 'life' | 'cancelledOn'>) =>
+  life.state === 'once'
+    ? 'Not recurring by AI'
+    : by === 'ai' && cancelledOn
+      ? `Cancelled by AI on ${day(Date.parse(cancelledOn))}`
+      : proof === 'ai'
+        ? 'Found by AI'
+        : null
 
-type Groups = Record<'subscriptions' | 'bills' | 'possible' | 'ended', readonly Line[]>
+export type Line = Plan & { party: Party }
 
-const billers: ReadonlySet<MerchantKind> = new Set([
-  'telecom',
-  'utility',
-  'insurer',
-  'bank',
-  'lender',
-  'government',
-  'school',
-])
+type Groups = Record<'subscriptions' | 'bills' | 'ended' | 'once', readonly Line[]>
 
-export function grouped(
-  { rows, words, context, merchants }: Data,
-  now: number,
-  partyOf = parties(merchants),
-): Groups {
-  const kinds = new Map(merchants.map(({ id, kind }) => [id, kind]))
-  const billOf = ({ identity }: Assignable) => {
-    if (identity.state === 'open') return false
-    const kind = identity.state === 'linked' && kinds.get(identity.merchantId)
-    return !kind || billers.has(kind)
-  }
-  const groupOf = ({ bill, subscription: { life, proof } }: Line): keyof Groups => {
-    if (life.state === 'ended' || life.state === 'cancelled') return 'ended'
-    if (proof === 'ai') return 'possible'
-    return bill ? 'bills' : 'subscriptions'
-  }
-  const found = subscriptions(rows, words, context, now)
-  const byCharge = new Map(found.map((each) => [keyOf(last(each.charges)), each]))
-  const lines = rows.flatMap((row): Line[] => {
-    const key = keyOf(row)
-    const subscription = byCharge.get(key)
-    return row.kind !== 'trade' && subscription
-      ? [{ key, row, party: partyOf(row), subscription, bill: billOf(row) }]
-      : []
-  })
+type Grouping = { day: Day; groups: Groups; partyOf: ReturnType<typeof parties> }
+
+const groupings = new WeakMap<Data['rows'], Grouping>()
+const kept: Kept = new Map()
+
+export function grouping({ rows, words, context, merchants }: Data, now: number): Grouping {
+  const day = dayOf(now)
+  const known = groupings.get(rows)
+  if (known?.day === day) return known
+  const partyOf = parties(merchants)
+  const lines = plans(rows, words, context, merchants, now, kept).map((plan) => ({
+    ...plan,
+    party: partyOf(plan.row),
+  }))
   const {
-    subscriptions: own = [],
-    bills = [],
-    possible = [],
+    subscription = [],
+    bill = [],
     ended = [],
-  } = Object.groupBy(lines, groupOf)
-  return { subscriptions: own, bills, possible, ended }
+    once = [],
+  } = Object.groupBy(lines, ({ group }) => group)
+  const found = {
+    day,
+    groups: { subscriptions: subscription, bills: bill, ended, once },
+    partyOf,
+  }
+  groupings.set(rows, found)
+  return found
 }
+
+export const grouped = (data: Data, now: number) => grouping(data, now).groups
 
 export const monthlyOf = (lines: readonly Line[]) =>
   lines.reduce((total, { subscription: { yearly = 0 } }) => total + yearly, 0) / 12
@@ -117,10 +110,7 @@ export function estimateOf(spans: readonly Span[], today: Day): Estimate | null 
     const value = spans.reduce((sum, span) => sum + (span.monthly * covered(span)) / (to - from), 0)
     return { key: monthOf(at(index)), value }
   }
-  const count =
-    (Number(today.slice(0, 4)) - first.getUTCFullYear()) * 12 +
-    Number(today.slice(5, 7)) -
-    first.getUTCMonth()
+  const count = monthsIn(dayOf(first.getTime()), today)
   return { months: Array.from({ length: count }, (_, index) => spend(index)), next: spend(count) }
 }
 

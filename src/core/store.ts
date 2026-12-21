@@ -13,6 +13,6 @@ export function store<State>(initial: State) {
       state = next
       for (const listener of listeners) listener()
     },
-    use: () => useSyncExternalStore(subscribe, () => state),
+    useValue: () => useSyncExternalStore(subscribe, () => state),
   }
 }

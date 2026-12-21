@@ -5,7 +5,6 @@ import { sumOf } from '../ui/charts/layer.ts'
 import type { Hue } from '../ui/hues.ts'
 import { Rows } from '../ui/rows.tsx'
 import { Tile } from '../ui/tile.tsx'
-import { huesOf } from './-balance-card.tsx'
 import { beatsOf, MonthRow, moneyIn, type View, year } from './-blocks.tsx'
 import type { Board, Hop, Purse } from './-board.ts'
 import { Money, useTell } from './-money.tsx'
@@ -19,7 +18,7 @@ function routesOf(board: Board): readonly Route[] {
   const { hops, accounts, through } = board
   const since = trailing(through, year)[0] ?? ''
   const recent = hops.filter(({ day }) => day >= since)
-  const colors = huesOf(board)
+  const colors = board.hues.accounts
   const ends = new Map(
     accounts.map((account): [string, End] => [
       account.key,

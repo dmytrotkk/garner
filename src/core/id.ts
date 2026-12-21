@@ -10,3 +10,8 @@ export function uuidv7(now = Date.now()): string {
 }
 
 export const mintedAt = (id: string) => Number.parseInt(id.replace('-', '').slice(0, 12), 16)
+
+export const hash = async (text: string) =>
+  new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+    .slice(0, 6)
+    .toHex()

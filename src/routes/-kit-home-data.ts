@@ -1,12 +1,13 @@
 import { Wallet01Icon } from '@hugeicons/core-free-icons'
 import type { LinkProps } from '@tanstack/react-router'
 import { parseUnits } from 'viem'
-import { dayMs } from '../core/format.ts'
+import { dayMs, short } from '../core/format.ts'
 import { feeFlags } from '../data/query.ts'
-import { type CanonicalId, type Day, dayOf, scale } from '../data/schema.ts'
+import { type Address, type CanonicalId, type Day, dayOf, scale } from '../data/schema.ts'
 import { type Period, periods } from '../data/streams.ts'
 import { yearlyOf } from '../data/subscriptions.ts'
 import { daysOf } from '../data/transfers.ts'
+import type { Valued } from '../data/values.ts'
 import { sumOf } from '../ui/charts/layer.ts'
 import { emblemIcons } from '../ui/looks.ts'
 import { markOf } from '../ui/marks.ts'
@@ -14,10 +15,13 @@ import type { Paint } from '../ui/mesh-card.tsx'
 import {
   type Board,
   between,
+  type Chain,
   type Cost,
   type Entry,
+  type Happened,
   type Held,
   type Hop,
+  huesOf,
   isLate,
   monthsOf,
   type Place,
@@ -364,7 +368,17 @@ const holding = ({ id, symbol, amount, prices }: Own): Held => ({
   amount,
   value: amount * (prices.at(-1) ?? 0),
   closes: prices,
+  points: [],
   link: toAsset(id),
+})
+
+const priced = (own: Own): Held => ({
+  ...holding(own),
+  points: days.map((day, index) => ({
+    day,
+    crypto: own.amount * (own.prices[index] ?? 0),
+    cash: 0,
+  })),
 })
 
 const several = [
@@ -499,6 +513,7 @@ const walletsOf = (coin: readonly number[]): readonly Purse[] =>
     paint: { palette },
     print: { address },
     points: days.map((day, index) => ({ day, crypto: (coin[index] ?? 0) * share, cash: 0 })),
+    unknown: [],
     moves: [],
     holdings: coins.map((each) => holding({ ...each, amount: each.amount * share })),
     link: { to: '/crypto' },
@@ -517,6 +532,7 @@ const hopsOf = (seen: readonly Row[]): readonly Hop[] => [
 ]
 
 const banksOf = (
+  through: Day,
   cash: readonly number[],
   seen: readonly Row[],
   entries: readonly Entry[],
@@ -539,6 +555,7 @@ const banksOf = (
       paint,
       print: banked(value),
       points: days.map((day, index) => ({ day, crypto: 0, cash: (cash[index] ?? 0) * share })),
+      unknown: through < today ? [{ from: through, to: today }] : [],
       moves: moves.toSorted((a, b) => a.day.localeCompare(b.day)),
       holdings: [],
       link: { to: '/fiat' },
@@ -636,7 +653,13 @@ function build({ crypto, through, rows = all }: Parts): Board {
     }),
   )
   const last = through ?? today
+  const purses = [
+    ...(crypto ? walletsOf(coin) : []),
+    ...(through ? banksOf(through, cash, seen, entries) : []),
+  ].sort((a, b) => b.value - a.value)
+  const hops = hopsOf(seen)
   return {
+    scope: 'all',
     currency: 'USD',
     today,
     through: last,
@@ -657,11 +680,9 @@ function build({ crypto, through, rows = all }: Parts): Board {
       ...(crypto ? split('crypto', coin.at(-1) ?? 0) : []),
       ...(through ? split('cash', cash.at(-1) ?? 0) : []),
     ].sort((a, b) => b.value - a.value),
-    accounts: [
-      ...(crypto ? walletsOf(coin) : []),
-      ...(through ? banksOf(cash, seen, entries) : []),
-    ].sort((a, b) => b.value - a.value),
-    hops: hopsOf(seen),
+    accounts: purses,
+    hops,
+    hues: huesOf({ accounts: purses, hops }),
     transfers: through && crypto ? { count: 3, slips } : { count: 0, slips: [] },
     movements: through
       ? {
@@ -680,6 +701,7 @@ function build({ crypto, through, rows = all }: Parts): Board {
     late: isLate(last, today)
       ? { name: 'Santander', through: last, link: toKit('paper-import') }
       : null,
+    chain: { state: 'none' },
   }
 }
 
@@ -724,48 +746,121 @@ const others = [
   ['Credit card', 'ember', 'star', -312.75, -96.3],
 ] as const
 
+const everyAccount = [
+  ...full.accounts,
+  ...others.map(
+    ([name, palette, emblem, value, change]): Purse => ({
+      key: name,
+      name,
+      label: name,
+      place: 'Revolut',
+      value,
+      glyph: emblemIcons[emblem],
+      paint: { palette },
+      print: null,
+      points: days.map((day, index) => {
+        const left = days.length - 1 - index
+        const moved = (change * Math.min(left, 30)) / 30
+        return { day, crypto: 0, cash: value - moved + value * 0.12 * Math.sin(left / 23) }
+      }),
+      unknown: [],
+      moves: [],
+      holdings: [],
+      link: { to: '/fiat' },
+    }),
+  ),
+].sort((a, b) => b.value - a.value)
+
+const everyHop = [
+  ...full.hops,
+  ...monthly(2).map(hop('Santander', 'Joint account for the house and garden', 410)),
+  ...monthly(3).map(hop('Santander', 'Holiday fund', 150)),
+  ...monthly(5, 3).map(hop('Revolut', 'Trading account', 320)),
+  ...monthly(8, 2).map(hop('Trading account', 'main', 260)),
+  ...monthly(16).map(hop('Revolut', 'Credit card', 96.3)),
+  ...monthly(19, 5).map(hop('Holiday fund', 'Revolut', 480)),
+  ...monthly(22).map(hop('Revolut', 'Old wallet', 6.5)),
+]
+
 export const purses: Board = {
   ...full,
-  accounts: [
-    ...full.accounts,
-    ...others.map(
-      ([name, palette, emblem, value, change]): Purse => ({
-        key: name,
-        name,
-        label: name,
-        place: 'Revolut',
-        value,
-        glyph: emblemIcons[emblem],
-        paint: { palette },
-        print: null,
-        points: days.map((day, index) => {
-          const left = days.length - 1 - index
-          const moved = (change * Math.min(left, 30)) / 30
-          return { day, crypto: 0, cash: value - moved + value * 0.12 * Math.sin(left / 23) }
-        }),
-        moves: [],
-        holdings: [],
-        link: { to: '/fiat' },
-      }),
-    ),
-  ].sort((a, b) => b.value - a.value),
-  hops: [
-    ...full.hops,
-    ...monthly(2).map(hop('Santander', 'Joint account for the house and garden', 410)),
-    ...monthly(3).map(hop('Santander', 'Holiday fund', 150)),
-    ...monthly(5, 3).map(hop('Revolut', 'Trading account', 320)),
-    ...monthly(8, 2).map(hop('Trading account', 'main', 260)),
-    ...monthly(16).map(hop('Revolut', 'Credit card', 96.3)),
-    ...monthly(19, 5).map(hop('Holiday fund', 'Revolut', 480)),
-    ...monthly(22).map(hop('Revolut', 'Old wallet', 6.5)),
-  ],
+  accounts: everyAccount,
+  hops: everyHop,
+  hues: huesOf({ accounts: everyAccount, hops: everyHop }),
 }
 
 export const incomes = build({ crypto: true, through: today, rows: several })
 
+const fake = (pair: string): Address => `0x${pair.repeat(20)}`
+
+const [main, travel] = wallets
+
+const lot = (wallet: Address, symbol: string, amount: number, value: number): Valued => ({
+  wallet,
+  assetId: symbol === 'ETH' ? 'eip155:1/native' : `eip155:1/erc20:${symbol.toLowerCase()}`,
+  quantity: 0n,
+  amount,
+  symbol,
+  value,
+})
+
+const ago = (count: number) => now - count * dayMs - 5 * 3_600_000
+
+const moved = (
+  key: Happened['kind'],
+  said: string,
+  { address, name }: (typeof wallets)[number],
+  [symbol, amount, value]: readonly [string, number, number],
+  count: number,
+  into: readonly Valued[] = [],
+): Happened => ({
+  key,
+  kind: key,
+  said,
+  amounts: [lot(address, symbol, amount, value)],
+  into,
+  wallet: name,
+  time: ago(count),
+  value: into.reduce((sum, each) => sum + (each.value ?? 0), 0) || value,
+})
+
+const signing = random(29)
+
+const onchain: Chain = {
+  state: 'read',
+  latest: [
+    moved('swap', 'Swap on Uniswap', main, ['ETH', 0.8, 2_496], 1, [
+      lot(main.address, 'USDC', 2_480, 2_480),
+    ]),
+    moved('withdrawal', 'Withdrawal from Kraken', main, ['ETH', 1.5, 4_680], 4),
+    moved('move', 'Move to Travel wallet', main, ['USDT', 300, 300], 9),
+    moved('reward', 'Reward, Aave incentives', travel, ['AAVE', 0.42, 79.8], 15),
+    moved('sent', `Sent to ${short(fake('2b'))}`, main, ['ETH', 0.1, 312], 22),
+    moved('received', `Received from ${short(fake('3c'))}`, travel, ['USDT', 120, 120], 30),
+    moved('deposit', 'Deposit at Coinbase', travel, ['ETH', 0.5, 1_560], 41),
+  ],
+  days: new Map(
+    days
+      .slice(-371)
+      .flatMap((day): [Day, number][] =>
+        signing() < 0.2 ? [[day, 1 + Math.floor(signing() * 4)]] : [],
+      ),
+  ),
+  asked: [
+    { address: fake('5d'), by: main.name },
+    { address: fake('6e'), by: travel.name },
+  ],
+}
+
+const walletsOnly = build({ crypto: true, through: null })
+
+const page: Board = { ...walletsOnly, scope: 'crypto', holdings: coins.map(priced) }
+
 export const samples = {
   full,
-  wallets: build({ crypto: true, through: null }),
+  wallets: walletsOnly,
   banks: build({ crypto: false, through: today }),
   stale: build({ crypto: true, through: '2026-10-06' }),
+  chain: { ...page, chain: onchain },
+  unread: { ...page, chain: { state: 'unread' } },
 } satisfies Record<string, Board>

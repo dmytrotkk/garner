@@ -17,10 +17,10 @@ export const periods = {
 } as const satisfies Record<string, Cadence>
 
 export type Period = keyof typeof periods
-export type UserWord =
-  | { source: 'user'; billed: Period; cancelledOn: Day | null }
-  | { source: 'user'; billed: 'once' }
-export type Word = UserWord | { source: 'ai'; billed: Period | 'once' | null }
+export type Billing = { billed: Period; cancelledOn: Day | null } | { billed: 'once' }
+type Told<Source> = Billing & { source: Source }
+export type UserWord = Told<'user'>
+export type Word = UserWord | Told<'ai'>
 
 export type Charge = MovementKey & { day: number; amount: bigint }
 type Plan = { period: Period; phase: number; day: number }
@@ -145,7 +145,7 @@ function scored(pool: readonly Charge[], plan: Plan, hits: readonly Hit[]) {
 const away = ({ hits }: Segment) => hits.reduce((sum, { off }) => sum + Math.abs(off), 0)
 const order = (a: Found, b: Found) => a.chance - b.chance || away(a) - away(b)
 
-type Hunt = { among: readonly Period[]; fits: Fit; seed?: Charge; whole?: boolean; steps?: boolean }
+type Hunt = { fits: Fit; seed?: Charge; whole?: boolean; steps?: boolean }
 
 const stepped = (hits: readonly Hit[]) =>
   hits.every(({ charge }, at) =>
@@ -154,25 +154,30 @@ const stepped = (hits: readonly Hit[]) =>
     ),
   )
 
-function search(
-  pool: readonly Charge[],
-  { among, fits, seed, whole, steps }: Hunt,
-): Found | undefined {
+function searcher(pool: readonly Charge[], among: readonly Period[]) {
   const byDay = Map.groupBy(pool, ({ day }) => day)
   const days = [...byDay.keys()]
-  let best: Found | undefined
-  for (const period of among)
-    for (const plan of plans(days, period)) {
+  const from = Math.min(...days)
+  const to = Math.max(...days)
+  const laid = among.flatMap((period) => {
+    const near = reachOf(period)
+    return plans(days, period).map((plan) => {
       const rows: Hit[][] = []
-      const end = nearest(plan, Math.max(...days))
-      const near = reachOf(period)
-      for (let slot = nearest(plan, Math.min(...days)); slot <= end; slot++) {
+      const end = nearest(plan, to)
+      for (let slot = nearest(plan, from); slot <= end; slot++) {
         const day = dayAt(plan, slot)
         const row: Hit[] = []
         for (let off = -near; off <= near; off++)
           for (const charge of byDay.get(day + off) ?? []) row.push({ charge, slot, off })
         if (row.length) rows.push(row)
       }
+      return { plan, rows }
+    })
+  })
+  return ({ fits, seed, whole, steps }: Hunt): Found | undefined => {
+    let best: Found | undefined
+    for (const { plan, rows } of laid) {
+      if (whole && rows.length < pool.length) continue
       const used = new Set<Charge>()
       for (const [at, row] of rows.entries())
         for (const hit of row) {
@@ -183,7 +188,7 @@ function search(
             ...follow(rows.slice(at + 1), hit, fits),
           ]
           for (const { charge } of run) used.add(charge)
-          if (!seed && few(run.length, period)) continue
+          if (!seed && few(run.length, plan.period)) continue
           const [head, ...rest] = dense(run, seed)
           if (!head) continue
           const hits: Segment['hits'] = [head, ...rest]
@@ -192,7 +197,8 @@ function search(
           if ((seed || found.chance <= limit) && (!best || order(found, best) < 0)) best = found
         }
     }
-  return best
+    return best
+  }
 }
 
 const joins = ({ plan, hits }: Segment, next: Segment) => {
@@ -235,30 +241,25 @@ function extend({ plan, hits }: Segment, free: Set<Charge>) {
 }
 
 function hold(pool: readonly Charge[], seed: Charge, period: Period) {
-  const among = [period]
-  const whole = search(pool, { among, fits: any, seed, whole: true })
+  const search = searcher(pool, [period])
+  const whole = search({ fits: any, seed, whole: true })
   if (whole && whole.chance <= limit) return whole
-  const tight = search(pool, { among, fits: alike, seed })
+  const tight = search({ fits: alike, seed })
   if (pool.some((charge) => charge !== seed && charge.amount === seed.amount)) return tight
-  const wide = search(pool, { among, fits: loose, seed })
+  const wide = search({ fits: loose, seed })
   return wide && wide.hits.length * 2 >= pool.length ? wide : tight
 }
 
-const repeats = (all: readonly Charge[], seed: Charge, { hits }: Segment) => {
-  const held = new Set(hits.map(({ charge }) => charge))
-  return (
-    hits.some(({ slot }, at) => slot === (hits[at - 1]?.slot ?? slot) + 1) &&
-    !all.some((charge) => !held.has(charge) && alike(charge.amount, seed.amount))
-  )
+export function wordBy(stream: Stream, words: ReadonlyMap<string, Word>, source: Word['source']) {
+  const told = chargesOf(stream).map((charge) => words.get(keyOf(charge)))
+  const at = told.findLastIndex((word) => word?.source === source)
+  const word = told[at]
+  return word && (word.billed !== 'once' || at > 0) ? word : undefined
 }
 
 function judged(stream: Stream, words: ReadonlyMap<string, Word>): Stream {
-  const told = chargesOf(stream).map((charge) => words.get(keyOf(charge)))
-  const at = told.findLastIndex((word) => word?.source === 'user')
-  const word = told[at]
-  return word?.source === 'user' && (word.billed !== 'once' || at > 0)
-    ? { ...stream, proof: word }
-    : stream
+  const word = wordBy(stream, words, 'user')
+  return word?.source === 'user' ? { ...stream, proof: word } : stream
 }
 
 export function streams(charges: readonly Charge[], words: ReadonlyMap<string, Word>): Stream[] {
@@ -270,7 +271,7 @@ export function streams(charges: readonly Charge[], words: ReadonlyMap<string, W
   const told = (source: Word['source']) =>
     all.toReversed().flatMap((charge) => {
       const word = words.get(keyOf(charge))
-      return word?.source === source && word.billed && word.billed !== 'once'
+      return word?.source === source && word.billed !== 'once'
         ? { charge, period: word.billed }
         : []
     })
@@ -281,18 +282,14 @@ export function streams(charges: readonly Charge[], words: ReadonlyMap<string, W
     found.push(held)
     take(held)
   }
-  const passes: Omit<Hunt, 'among'>[] = [
-    { fits: any, whole: true },
-    { fits: alike },
-    { fits: loose, steps: true },
-  ]
-  for (const pass of passes) {
-    const next = () => search([...free], { among: dated, ...pass })
-    for (let segment = next(); segment; segment = next()) {
+  const passes: Hunt[] = [{ fits: any, whole: true }, { fits: alike }, { fits: loose, steps: true }]
+  let search = searcher([...free], dated)
+  for (const pass of passes)
+    for (let segment = search(pass); segment; segment = search(pass)) {
       found.push(segment)
       take(segment)
+      search = searcher([...free], dated)
     }
-  }
   const joined: Stream['segments'][] = []
   for (const segment of found.sort((a, b) => a.hits[0].charge.day - b.hits[0].charge.day)) {
     const [{ charge }] = segment.hits
@@ -307,13 +304,10 @@ export function streams(charges: readonly Charge[], words: ReadonlyMap<string, W
   for (const segments of joined) extend(last(segments), free)
   const result = joined.map((segments): Stream => ({ proof: { source: 'dates' }, segments }))
   for (const { charge, period } of told('ai')) {
-    const guess = search([...free], { among: [period], fits: alike, seed: charge })
+    const guess = searcher([...free], [period])({ fits: alike, seed: charge })
     if (!guess) continue
     take(guess)
-    result.push({
-      proof: { source: dated.includes(period) && repeats(all, charge, guess) ? 'dates' : 'ai' },
-      segments: [guess],
-    })
+    result.push({ proof: { source: 'ai' }, segments: [guess] })
   }
   return result.map((stream) => judged(stream, words))
 }

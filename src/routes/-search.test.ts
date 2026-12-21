@@ -8,7 +8,7 @@ import { portfolio } from '../data/portfolio.ts'
 import { parse } from '../data/query.ts'
 import { type Day, q } from '../data/schema.ts'
 import { setSetting } from '../data/settings.ts'
-import { months, valuation } from '../data/spending.ts'
+import { totalsOf, valuation } from '../data/spending.ts'
 import { matching } from './-search.tsx'
 
 async function data() {
@@ -44,7 +44,7 @@ async function data() {
     portfolio(db),
     categories(db),
     merchants(db),
-    movements(db, { all: true }),
+    movements(db),
   ])
   return {
     db,
@@ -112,7 +112,7 @@ test('a word that starts nothing reaches a movement by a typo, unless another in
 
 test('Spent and Received total what the month headers count as Spent and In', async () => {
   const all = await data()
-  const { totals } = await months(all.db, all.rows)
+  const totals = totalsOf(all.rows, all.context)
   const month = totals['2026-03']
   expect(matching(all, parse('spent', day)).total).toEqual({
     label: 'Spent',

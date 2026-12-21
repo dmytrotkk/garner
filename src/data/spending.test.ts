@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test'
 import { parseUnits } from 'viem'
 import { account, coin, institution, migrated, moved } from '../../host/fresh.ts'
 import { categories, setRule } from './categories.ts'
-import { movements } from './ledger.ts'
+import { movements, scoped } from './ledger.ts'
 import { type Day, q } from './schema.ts'
 import { setSetting } from './settings.ts'
-import { months } from './spending.ts'
+import { totalsOf, valuation } from './spending.ts'
 
 test('a month spends what left for expenses and open, nets refunds, skips transfers and converts each day', async () => {
   const db = await migrated()
@@ -44,16 +44,16 @@ test('a month spends what left for expenses and open, nets refunds, skips transf
   await setRule(db, 'payroll', await id('Salary'))
 
   const groceries = await id('Groceries')
-  expect(await months(db, await movements(db, { accountId: 'a' }))).toEqual({
-    currency: 'EUR',
-    totals: {
-      '2026-01': { spent: 7, in: 3, out: 10, categories: { [groceries]: 7 } },
-      '2026-02': { spent: 0, in: 100, out: 0, categories: {} },
-    },
+  const rows = await movements(db)
+  const context = await valuation(db, rows)
+  expect(context.currency).toBe('EUR')
+  expect(totalsOf(scoped(rows, { accountId: 'a' }), context)).toEqual({
+    '2026-01': { spent: 7, in: 3, out: 10, categories: { [groceries]: 7 } },
+    '2026-02': { spent: 0, in: 100, out: 0, categories: {} },
   })
-  expect((await movements(db, { institutionId: 'i' })).length).toBe(6)
-  expect(await movements(db, { institutionId: 'other' })).toEqual([])
-  expect((await months(db, await movements(db, { cash: true }))).totals['2026-01']).toEqual({
+  expect(scoped(rows, { accountIds: new Set(['a', 'b']) })).toHaveLength(6)
+  expect(scoped(rows, { accountIds: new Set() })).toEqual([])
+  expect(totalsOf(scoped(rows, { cash: true }), context)['2026-01']).toEqual({
     spent: 17,
     in: 3,
     out: 20,

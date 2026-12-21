@@ -1,10 +1,10 @@
-import { MeshGradient } from '@paper-design/shaders-react'
 import type { PointerEvent, ReactNode } from 'react'
 import type { Palette } from '../data/looks.ts'
 import { sumOf } from './charts/layer.ts'
 import { Glyph } from './glyph.tsx'
 import { type Hue, hues } from './hues.ts'
 import { paletteHues, swatches } from './looks.ts'
+import { useMesh } from './mesh.ts'
 
 type Spot = { hue: Hue; value: number }
 
@@ -85,6 +85,12 @@ function settle({ currentTarget }: PointerEvent<HTMLElement>) {
 export function MeshCard({ name, face, frame = 'page', ...paint }: Props) {
   const { box, clip, text, row } = frames[frame]
   const still = frame !== 'page' || matchMedia('(prefers-reduced-motion: reduce)').matches
+  const canvas = useMesh({
+    colors: 'palette' in paint ? swatches[paint.palette] : colors(paint.slices),
+    frame: seed(name) % 60_000,
+    rotation: seed(name) % 360,
+    speed: still ? 0 : drift,
+  })
   return (
     <div
       data-hue={hueOf(paint)}
@@ -92,14 +98,9 @@ export function MeshCard({ name, face, frame = 'page', ...paint }: Props) {
       onPointerLeave={settle}
       className={`group/card relative isolate flex aspect-8/5 flex-col justify-between overflow-hidden border border-line bg-surface text-print motion-safe:tilt ${box}`}
     >
-      <MeshGradient
-        colors={'palette' in paint ? [...swatches[paint.palette]] : colors(paint.slices)}
-        distortion={0.8}
-        swirl={0.1}
-        speed={still ? 0 : drift}
-        frame={seed(name) % 60_000}
-        rotation={seed(name) % 360}
-        className={`absolute inset-0 -z-10 opacity-50 ${clip}`}
+      <canvas
+        ref={canvas}
+        className={`absolute inset-0 -z-10 size-full opacity-50 contain-strict ${clip}`}
       />
       {face && (
         <>

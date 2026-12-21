@@ -18,7 +18,8 @@
     },
     "rules": {
       "correctness": {
-        "useImportExtensions": "error"
+        "useImportExtensions": "error",
+        "useHookAtTopLevel": { "level": "error", "options": { "ignore": ["useProgram"] } }
       },
       "style": {
         "noInlineStyles": "error"

@@ -126,7 +126,7 @@ type Note = { accountId: string; ref: string; body: string }
 export type BillingRow = {
   accountId: string
   ref: string
-  billed: Period | 'once' | null
+  billed: Period | 'once'
   cancelledOn: Day | null
   source: Source
 }
@@ -608,5 +608,20 @@ export const migrations: readonly Migration[] = [
       check (cancelledOn is null or (source = 'user' and billed is not null and billed <> 'once'))
     ) strict, without rowid`,
     `alter table entry add column paidAt integer check (paidAt > 0)`,
+  ],
+  [
+    `create table word (
+      accountId text not null references account (id) on delete cascade,
+      ref text not null check (ref <> ''),
+      billed text not null check (billed <> ''),
+      cancelledOn text check (cancelledOn is date(cancelledOn)),
+      source text not null check (source in ('user', 'ai')),
+      primary key (accountId, ref),
+      check (cancelledOn is null or billed <> 'once')
+    ) strict, without rowid`,
+    `insert into word select accountId, ref, billed, cancelledOn, source from billing
+      where billed is not null`,
+    'drop table billing',
+    'alter table word rename to billing',
   ],
 ]

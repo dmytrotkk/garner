@@ -98,6 +98,10 @@ export const plural = (count: number, noun: string, many = `${noun}s`) =>
 
 export const percent = (value: number) => shares.format(value)
 
+const lists = new Intl.ListFormat('en-GB')
+
+export const listed = (items: readonly string[]) => lists.format(items)
+
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
 

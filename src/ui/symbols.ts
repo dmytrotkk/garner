@@ -11,7 +11,6 @@ import {
   PencilEdit01Icon,
   ShopSignIcon,
   Tag01Icon,
-  Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import { ArrowLeftRight, Repeat, SquareArrowUpRight, Undo2 } from 'lucide-react'
 import type { IconSvgElement } from './icon.tsx'
@@ -32,7 +31,6 @@ export const symbols = {
   'bookmark.slash': BookmarkOff01Icon,
   'arrow.up.forward.app': SquareArrowUpRight,
   repeat: Repeat,
-  checkmark: Tick02Icon,
   'calendar.badge.minus': CalendarMinus01Icon,
 } satisfies Record<string, IconSvgElement>
 

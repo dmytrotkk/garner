@@ -83,9 +83,10 @@ export function pair(
   routed: readonly RouteRow[],
 ): Map<string, Transfer> {
   const byKey = new Map(legs.map((leg) => [legKey(leg.key), leg]))
-  const free = new Set(byKey.keys())
+  const free = new Set(legs)
   const result = new Map<string, Transfer>()
   const routes = new Set(routed.map(({ fromId, toId }) => `${fromId} ${toId}`))
+  const senders = new Set(routed.map(({ fromId }) => fromId))
   const isSaved = (out: Leg, into: Leg) => routes.has(`${out.key.accountId} ${into.key.accountId}`)
   const bind = (a: Leg, b: Leg, via: Via) => {
     const [out, into] = a.quantity < 0n ? [a, b] : [b, a]
@@ -94,46 +95,46 @@ export function pair(
     const bound = { state: 'paired', via, sent, received, saved: isSaved(out, into) } as const
     result.set(legKey(out.key), { ...bound, with: into.key })
     result.set(legKey(into.key), { ...bound, with: out.key })
-    free.delete(legKey(out.key))
-    free.delete(legKey(into.key))
+    free.delete(out)
+    free.delete(into)
   }
   for (const decision of decided) {
     const own = byKey.get(legKey(decision.key))
-    if (!own || !free.has(legKey(decision.key))) continue
+    if (!own || !free.has(own)) continue
     if (decision.state === 'external') {
       result.set(legKey(own.key), { state: 'external' })
-      free.delete(legKey(own.key))
+      free.delete(own)
       continue
     }
     const other = byKey.get(legKey(decision.with))
-    if (other && free.has(legKey(other.key))) bind(own, other, 'user')
+    if (other && free.has(other)) bind(own, other, 'user')
   }
-  const ordered = legs.filter((leg) => free.has(legKey(leg.key))).toSorted(order)
+  const ordered = legs.filter((leg) => free.has(leg)).toSorted(order)
   const twins = Map.groupBy(ordered, ({ time, asset, party }) => `${time} ${asset} ${party}`)
   for (const group of twins.values())
     for (const out of group) {
-      if (out.quantity >= 0n || !out.party || !free.has(legKey(out.key))) continue
+      if (out.quantity >= 0n || !out.party || !free.has(out)) continue
       const into = group.find(
         (leg) =>
-          free.has(legKey(leg.key)) &&
+          free.has(leg) &&
           leg.key.accountId !== out.key.accountId &&
           leg.quantity === -out.quantity,
       )
       if (into) bind(out, into, 'twin')
     }
-  const rest = ordered.filter((leg) => free.has(legKey(leg.key)))
+  const rest = ordered.filter((leg) => free.has(leg))
   const near = Map.groupBy(rest, ({ asset, time }) => `${asset} ${daysOf(time)}`)
   const around = (leg: Leg) =>
     Array.from({ length: 2 * window + 1 }, (_, offset) => daysOf(leg.time) + offset - window)
       .flatMap((day) => near.get(`${leg.asset} ${day}`) ?? [])
       .filter(
         (other) =>
-          free.has(legKey(other.key)) &&
+          free.has(other) &&
           other.key.accountId !== leg.key.accountId &&
           other.quantity < 0n !== leg.quantity < 0n,
       )
   for (const out of rest) {
-    if (out.quantity >= 0n || !free.has(legKey(out.key))) continue
+    if (out.quantity >= 0n || !senders.has(out.key.accountId) || !free.has(out)) continue
     const [into] = around(out)
       .filter((leg) => leg.quantity === -out.quantity && isSaved(out, leg))
       .sort(
@@ -159,7 +160,7 @@ export function pair(
       )
       .map(({ with: key, fit }) => ({ with: key, fit }))
   for (const leg of rest) {
-    if (!free.has(legKey(leg.key))) continue
+    if (!free.has(leg)) continue
     const found = matches(leg)
     result.set(
       legKey(leg.key),

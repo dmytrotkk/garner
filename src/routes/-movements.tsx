@@ -13,11 +13,10 @@ import {
   units,
 } from '../core/format.ts'
 import type { CategoryIcon } from '../data/categories.ts'
-import type { Db } from '../data/db.ts'
-import { type Movement, movements, paired, type Scope } from '../data/ledger.ts'
+import { type Movement, paired, type Scope, scoped } from '../data/ledger.ts'
 import type { MerchantKind } from '../data/merchants.ts'
 import { dayOf, monthOf, scale } from '../data/schema.ts'
-import { feeOf, filed, internal, months } from '../data/spending.ts'
+import { feeOf, filed, internal, totalsOf, type Valuation } from '../data/spending.ts'
 import { peer } from '../data/transfers.ts'
 import { Card } from '../ui/card.tsx'
 import { BlendChart } from '../ui/charts/blend.tsx'
@@ -33,9 +32,11 @@ import { root } from './-data.ts'
 import { Money, sum } from './-money.tsx'
 import { startOf, trailing } from './-tile.tsx'
 
-export async function listed(db: Db, scope: Scope) {
-  const rows = await movements(db, scope)
-  return { rows, ...(await months(db, rows)) }
+type Loaded = { rows: readonly Movement[]; context: Valuation }
+
+export function listed({ rows, context }: Loaded, scope: Scope) {
+  const kept = scoped(rows, scope)
+  return { rows: kept, currency: context.currency, totals: totalsOf(kept, context) }
 }
 
 export const linked = (row: Movement) =>
@@ -54,7 +55,7 @@ export const tileOf = (
   return icon ? { hue: category ? hues[category.icon] : ('gray' as const), icon } : null
 }
 
-type Listing = Awaited<ReturnType<typeof listed>>
+type Listing = ReturnType<typeof listed>
 
 type Named = { id: string; name: string; icon: CategoryIcon }
 

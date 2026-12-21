@@ -1,6 +1,6 @@
 import { dayMs, units } from '../core/format.ts'
 import type { Db } from './db.ts'
-import { ledger } from './ledger.ts'
+import { ledger, unknownOf } from './ledger.ts'
 import { type AssetId, type CanonicalId, type Day, dayOf, type Price, q } from './schema.ts'
 import { type Currency, display, settings } from './settings.ts'
 
@@ -8,13 +8,13 @@ type Held = { canonical: CanonicalId; units: number }
 
 type Row = Held & { accountId: string; assetId: AssetId; day: Day }
 
-export async function closings(db: Db, institutionId?: string): Promise<Row[]> {
+export async function closings(db: Db, institutionId?: string) {
   const [lines, assets] = await Promise.all([
     ledger(db, institutionId),
     db.read(q.selectFrom('asset').select(['id', 'canonical', 'decimals'])),
   ])
   const coins = new Map(assets.map(({ id, ...coin }) => [id, coin]))
-  return lines
+  const rows = lines
     .flatMap(({ accountId, assetId, closings }) => {
       const coin = coins.get(assetId)
       if (!coin) return []
@@ -27,6 +27,7 @@ export async function closings(db: Db, institutionId?: string): Promise<Row[]> {
       }))
     })
     .sort((a, b) => a.day.localeCompare(b.day))
+  return { lines, rows }
 }
 
 export const prices = (ids: Iterable<CanonicalId>) =>
@@ -65,13 +66,14 @@ type Scope = { institutionId?: string | undefined; cash?: boolean }
 export type Point = { day: Day; crypto: number; cash: number }
 
 async function priced(db: Db, { institutionId, cash }: Scope) {
-  const [all, { currency }] = await Promise.all([
+  const [{ lines, rows: all }, { currency }] = await Promise.all([
     closings(db, institutionId),
     settings(db).then((stored) => display(db, stored.currency)),
   ])
   const rows = cash ? all.filter(({ canonical }) => canonical.startsWith('fiat:')) : all
   const canonicals = rows.map(({ canonical }) => canonical)
-  return { rows, currency, list: await db.read(prices([`fiat:${currency}`, ...canonicals])) }
+  const list = await db.read(prices([`fiat:${currency}`, ...canonicals]))
+  return { lines, rows, currency, list }
 }
 
 type Priced = Awaited<ReturnType<typeof priced>>
@@ -92,9 +94,25 @@ const pointsOf = ({ rows, currency, list }: Priced, now: number) => {
     .toArray()
 }
 
-async function worth(db: Db, scope: Scope = {}, now = Date.now()) {
-  const found = await priced(db, scope)
-  return { currency: found.currency, points: pointsOf(found, now) }
+function byCoinOf({ rows, currency, list }: Priced, now: number) {
+  const fiat: CanonicalId = `fiat:${currency}`
+  const at = carry(list)
+  const coins = new Map<CanonicalId, Point[]>()
+  for (const [day, held] of walk(rows, dayOf(now))) {
+    const usd = at(day)
+    const rate = currency === 'USD' ? 1 : usd.get(fiat)
+    if (!rate) continue
+    const sums = new Map<CanonicalId, number>()
+    for (const { canonical, units } of held)
+      if (!canonical.startsWith('fiat:'))
+        sums.set(canonical, (sums.get(canonical) ?? 0) + units * (usd.get(canonical) ?? 0))
+    for (const [id, value] of sums) {
+      const own = coins.get(id) ?? []
+      own.push({ day, crypto: value / rate, cash: 0 })
+      coins.set(id, own)
+    }
+  }
+  return coins
 }
 
 export async function worths(db: Db, now = Date.now()) {
@@ -102,15 +120,17 @@ export async function worths(db: Db, now = Date.now()) {
   const each = Map.groupBy(found.rows, ({ accountId }) => accountId)
   return {
     points: pointsOf(found, now),
+    unknown: unknownOf(found.lines, dayOf(now)),
     byAccount: new Map([...each].map(([id, rows]) => [id, pointsOf({ ...found, rows }, now)])),
+    byCoin: byCoinOf(found, now),
   }
 }
 
-export async function history(db: Db, scope?: Scope, now?: number) {
-  const { currency, points } = await worth(db, scope, now)
+export async function history(db: Db, scope: Scope, now = Date.now()) {
+  const found = await priced(db, scope)
   return {
-    currency,
-    points: points.map(({ day, crypto, cash }) => ({ day, value: crypto + cash })),
+    currency: found.currency,
+    points: pointsOf(found, now).map(({ day, crypto, cash }) => ({ day, value: crypto + cash })),
   }
 }
 

@@ -68,7 +68,7 @@ export function Frame({ bleed, fit, children }: FrameProps) {
     <div
       className={`chart flex flex-col ${fit ? 'min-h-0 flex-1' : 'h-64'} ${bleed ? '-mr-3 -mb-3' : ''}`}
     >
-      <div className="min-h-0 flex-1 motion-safe:animate-reveal">
+      <div className="isolate min-h-0 flex-1">
         <ResponsiveContainer initialDimension={{ width: 320, height: 200 }}>
           {children}
         </ResponsiveContainer>

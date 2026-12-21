@@ -55,6 +55,30 @@ export function fold(moves: readonly Fact[], observations: readonly Fact[]): Lin
   })
 }
 
+export type Span = { from: Day; to: Day }
+
+export function unknownOf(
+  lines: readonly Line[],
+  today: Day,
+): ReadonlyMap<string, readonly Span[]> {
+  const ledgered = lines.flatMap(({ accountId, closings, coverage }) =>
+    coverage.state === 'ledger'
+      ? [{ accountId, held: closings.at(-1)?.quantity !== 0n, ...coverage }]
+      : [],
+  )
+  return new Map(
+    [...Map.groupBy(ledgered, ({ accountId }) => accountId)].map(([accountId, own]) => {
+      const ends = own.filter(({ held }) => held).map(({ to }) => to)
+      const end = ends.length ? dayOf(Math.max(...ends)) : today
+      const tail = end < today ? [{ from: end, to: today }] : []
+      const holes = own.flatMap(({ holes }) =>
+        holes.map(({ from, to }) => ({ from: dayOf(from), to: dayOf(to) })),
+      )
+      return [accountId, [...holes, ...tail]]
+    }),
+  )
+}
+
 const stored = (table: 'entry' | 'balance', institutionId?: string) => {
   const rows = q.selectFrom(table).select(['accountId', 'assetId', 'time', 'quantity'])
   return institutionId
@@ -122,9 +146,8 @@ const identityOf = (row: { merchantId: string | null; source: Source } | undefin
 
 export type Scope =
   | { accountId: string }
-  | { institutionId: string }
+  | { accountIds: ReadonlySet<string> }
   | { cash: true }
-  | { all: true }
   | { merchantId: string }
   | { categoryId: string }
 
@@ -161,7 +184,7 @@ export const paired = (row: Movement) => row.kind === 'transfer' && row.transfer
 export const uncategorized = (row: Movement) =>
   row.kind !== 'trade' && !('categoryId' in row.assignment) && !paired(row)
 
-export async function movements(db: Db, scope: Scope) {
+export async function movements(db: Db) {
   const [legs, choices, notes, rulings, identities, moves, decided, routed] = await Promise.all([
     db.read(
       q
@@ -177,20 +200,6 @@ export async function movements(db: Db, scope: Scope) {
           'assetId',
           'quantity',
         ])
-        .$call((query) =>
-          'accountId' in scope
-            ? query.where('accountId', '=', scope.accountId)
-            : 'institutionId' in scope
-              ? query.where('accountId', 'in', (accounts) =>
-                  accounts
-                    .selectFrom('account')
-                    .select('id')
-                    .where('institutionId', '=', scope.institutionId),
-                )
-              : 'cash' in scope
-                ? query.where('assetId', 'like', 'fiat:%')
-                : query,
-        )
         .orderBy('time', 'desc')
         .orderBy('accountId')
         .orderBy('ref'),
@@ -236,7 +245,7 @@ export async function movements(db: Db, scope: Scope) {
   const byParty = new Map(rulings.map(({ party, ...rule }) => [party, rule]))
   const known = new Map(identities.map(({ party, ...row }) => [party, row]))
   const swaps = new Set(legs.filter(({ kind }) => kind === 'trade').map(keyOf))
-  const rows = [...Map.groupBy(legs, (leg) => `${keyOf(leg)} ${leg.assetId}`).values()].flatMap(
+  return [...Map.groupBy(legs, (leg) => `${keyOf(leg)} ${leg.assetId}`).values()].flatMap(
     (group): Movement[] => {
       const [first] = group
       if (!first) return []
@@ -273,19 +282,18 @@ export async function movements(db: Db, scope: Scope) {
       ]
     },
   )
-  if ('merchantId' in scope)
-    return rows.filter(
-      (row) =>
-        row.kind !== 'trade' &&
-        row.identity.state === 'linked' &&
-        row.identity.merchantId === scope.merchantId,
-    )
-  if ('categoryId' in scope)
-    return rows.filter(
-      (row) =>
-        row.kind !== 'trade' &&
-        'categoryId' in row.assignment &&
-        row.assignment.categoryId === scope.categoryId,
-    )
-  return rows
 }
+
+export const scoped = (rows: readonly Movement[], scope: Scope) =>
+  rows.filter((row) =>
+    'accountId' in scope
+      ? row.accountId === scope.accountId
+      : 'accountIds' in scope
+        ? scope.accountIds.has(row.accountId)
+        : 'cash' in scope
+          ? row.assetId.startsWith('fiat:')
+          : row.kind !== 'trade' &&
+            ('merchantId' in scope
+              ? row.identity.state === 'linked' && row.identity.merchantId === scope.merchantId
+              : 'categoryId' in row.assignment && row.assignment.categoryId === scope.categoryId),
+  )

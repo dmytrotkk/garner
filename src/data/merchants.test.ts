@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { account, coin, institution, migrated, moved } from '../../host/fresh.ts'
 import { categories, categorize, clearAi, overview, pending, setRule } from './categories.ts'
-import { movements } from './ledger.ts'
+import { movements, scoped } from './ledger.ts'
 import { createMerchant, editMerchant, identify, removeMerchant } from './merchants.ts'
 import { q } from './schema.ts'
 
@@ -20,9 +20,7 @@ async function seeded() {
       ]),
   )
   const identities = async () =>
-    (await movements(db, { accountId: 'a' })).map((row) =>
-      row.kind === 'trade' ? null : [row.party, row.identity],
-    )
+    (await movements(db)).map((row) => (row.kind === 'trade' ? null : [row.party, row.identity]))
   return { db, identities }
 }
 
@@ -64,7 +62,7 @@ test('identify links a party to a merchant or to none as the user, and removing 
     ['continente online', linked],
     ['continente lisboa', linked],
   ])
-  expect((await overview(db)).merchants).toEqual([
+  expect((await overview(db, await movements(db))).merchants).toEqual([
     {
       id: continente.id,
       name: 'Continente',
@@ -76,13 +74,12 @@ test('identify links a party to a merchant or to none as the user, and removing 
     },
   ])
   const groceries = (await categories(db)).find(({ name }) => name === 'Groceries')?.id ?? ''
-  expect((await movements(db, { merchantId: continente.id })).map(({ memo }) => memo)).toEqual([
-    'Continente Online',
-    'CONTINENTE LISBOA',
-  ])
+  expect(
+    scoped(await movements(db), { merchantId: continente.id }).map(({ memo }) => memo),
+  ).toEqual(['Continente Online', 'CONTINENTE LISBOA'])
   await setRule(db, 'continente lisboa', groceries)
-  expect((await overview(db)).merchants[0]?.categoryId).toBe(groceries)
-  expect((await movements(db, { categoryId: groceries })).map(({ memo }) => memo)).toEqual([
+  expect((await overview(db, await movements(db))).merchants[0]?.categoryId).toBe(groceries)
+  expect(scoped(await movements(db), { categoryId: groceries }).map(({ memo }) => memo)).toEqual([
     'CONTINENTE LISBOA',
   ])
   await removeMerchant(db, continente.id)
@@ -117,7 +114,7 @@ test('the checks keep identities canonical, Parties and By follow the identity r
   )
   await identify(db, 'continente online', continente.id)
   await identify(db, 'continente lisboa', null)
-  expect((await overview(db)).merchants).toMatchObject([
+  expect((await overview(db, await movements(db))).merchants).toMatchObject([
     { name: 'Continente', parties: 1, movements: 1, by: 'user' },
     { name: 'Lidl', parties: 1, movements: 0, by: 'ai' },
   ])
@@ -158,7 +155,7 @@ test('categorize mints one merchant for names that fold alike, skips an empty na
     ['continente online', linked],
     ['continente lisboa', linked],
   ])
-  expect(pending(await movements(db, { all: true })).movements).toBe(2)
+  expect(pending(await movements(db)).movements).toBe(2)
   expect(await categorize(db, [{ party: 'to maria' }])).toMatchObject({
     saved: 0,
     skipped: [],

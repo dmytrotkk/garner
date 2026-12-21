@@ -31,7 +31,7 @@ import {
 } from '../data/categories.ts'
 import { removeImport } from '../data/imports.ts'
 import { keywords, suggest } from '../data/keywords.ts'
-import { type Identity, keyOf, type Movement, movements } from '../data/ledger.ts'
+import { type Identity, keyOf, type Movement } from '../data/ledger.ts'
 import {
   createMerchant,
   editMerchant,
@@ -71,6 +71,7 @@ import { Import } from './-import-dialog.tsx'
 import { close, type ManualView, type Prompt, useLayer } from './-layer.ts'
 import { sum } from './-money.tsx'
 import { PairSheet } from './-pair.tsx'
+import { SubscriptionCheck } from './-subscription-check.tsx'
 import { periodLabels } from './-subscriptions.ts'
 
 type Named = { id: string; name: string }
@@ -83,7 +84,7 @@ export function Prompts() {
   const [prompt, setPrompt] = useState<Prompt>()
   if (layer.kind === 'prompt' && layer.prompt !== prompt) setPrompt(layer.prompt)
   const { db } = root.useRouteContext()
-  const { holdings, accounts } = root.useLoaderData()
+  const { holdings, accounts, rows } = root.useLoaderData()
   const { institutionId, accountId, assetId, merchantId, categoryId } = useParams({ strict: false })
   const leaving = (shown: boolean) => (shown ? () => navigate({ to: '/categories' }) : undefined)
   const router = useRouter()
@@ -299,7 +300,7 @@ export function Prompts() {
             const billed = periodsListed.find((period) => period === form.get('period'))
             if (!billed) throw new Error('Choose a period.')
             const cancelledOn = kind === 'period' ? prompt.cancelledOn : null
-            await say(db, movement, { source: 'user', billed, cancelledOn })
+            await say(db, rows, movement, { source: 'user', billed, cancelledOn })
             await refresh()
             if (kind === 'recurring') await navigate({ to: '/subscriptions' })
           }}
@@ -330,7 +331,7 @@ export function Prompts() {
           onSubmit={async (form) => {
             const time = Date.parse(String(form.get('day')))
             if (Number.isNaN(time)) throw new Error('Choose a day.')
-            await say(db, movement, { source: 'user', billed, cancelledOn: dayOf(time) })
+            await say(db, rows, movement, { source: 'user', billed, cancelledOn: dayOf(time) })
             await refresh()
           }}
         >
@@ -347,6 +348,8 @@ export function Prompts() {
         </FormDialog>
       )
     }
+    case 'check-subscriptions':
+      return <SubscriptionCheck {...dialog} lines={prompt.lines} />
     case 'add-category':
       return (
         <FormDialog
@@ -499,7 +502,7 @@ export function Prompts() {
     case 'clear-ai':
       return removeDialog(
         { id: 'ai', name: 'AI answers' },
-        `This removes ${plural(prompt.rules, 'AI rule')} and ${plural(prompt.merchants, 'AI merchant')}. The AI is asked about their movements again.`,
+        `This removes ${plural(prompt.rules, 'AI rule')}, ${plural(prompt.merchants, 'AI merchant')} and the AI's subscription answers. The AI is asked about their movements again.`,
         () => clearAi(db),
       )
     case 'rename-account':
@@ -714,13 +717,10 @@ const days30 = 30 * dayMs
 function TransferDialog({ own, title, initial, onSaved, open, onClose }: TransferDialogProps) {
   const { db } = root.useRouteContext()
   const [always, setAlways] = useState(false)
-  const { accounts } = root.useLoaderData()
-  const [rows, setRows] = useState<readonly Movement[]>([])
+  const { accounts, rows } = root.useLoaderData()
   useEffect(() => {
-    if (!open) return
-    setAlways(false)
-    movements(db, { all: true }).then(setRows)
-  }, [db, open])
+    if (open) setAlways(false)
+  }, [open])
   const free = rows.flatMap((row) =>
     row.kind === 'transfer' &&
     row.accountId !== own.accountId &&

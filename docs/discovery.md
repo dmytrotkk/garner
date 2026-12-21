@@ -179,6 +179,7 @@ An address that only sent to the user, a pool or router reached inside a call, a
 - Transactions: one row per effect, a tile for its kind, what moved through `Amount`, what it was as a `dim` note, the wallet, the day and the value through `Money`. Fees and unsought tokens fold. A row with an address that can be answered carries the same menu, with Forget answer where there is one.
 - Under the table, each hole and the count of mismatches.
 - The job never invalidates the router per step; the page reloads when a run ends, before the job rests.
+- Crypto and Blocks show what was read as tiles (step 37 in `foundation.md`, Crypto is tiles in `design.md`): Addresses to confirm, Latest on chain, On-chain activity, and while nothing is read On-chain history, which opens this page. They read the store and never start a run. The helpers the page and the tiles share (`marks`, `sum`, `sums`, `said`, `faint`, `readable` and the rest) live in `-onchain.tsx`.
 
 ## Later steps, designed
 

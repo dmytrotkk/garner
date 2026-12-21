@@ -1,4 +1,5 @@
 import { type ReactNode, useId } from 'react'
+import { listed } from '../core/format.ts'
 import type { Holding, Position } from '../data/portfolio.ts'
 import type { CanonicalId } from '../data/schema.ts'
 import { Section } from '../ui/page.tsx'
@@ -76,8 +77,6 @@ const samples = [
   { title: 'A currency at three banks', holding: euro },
   { title: 'No price, a long name and a large amount', holding: unpriced },
 ]
-
-const places = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' })
 
 function Fill({ children }: { children: ReactNode }) {
   return (
@@ -165,7 +164,7 @@ function Certificate({ holding }: { holding: Holding }) {
                 <span className="paper-double">{name}</span>
               </span>
               <span className="engraved paper-caps">
-                Held at {places.format(new Set(positions.map(({ institution }) => institution)))}
+                Held at {listed([...new Set(positions.map(({ institution }) => institution))])}
               </span>
             </div>
             <p className="engraved paper-serif text-balance text-heading italic">

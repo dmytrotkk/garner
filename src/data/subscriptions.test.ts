@@ -4,10 +4,20 @@ import { account, coin, institution, migrated } from '../../host/fresh.ts'
 import { categories, choose, clearAi } from './categories.ts'
 import { applyImport, plan, read, removeImport } from './imports.ts'
 import { type MovementKey, movements } from './ledger.ts'
-import { createMerchant, identify } from './merchants.ts'
-import { type Day, dayOf, q, type Schema } from './schema.ts'
+import { createMerchant, identify, merchants } from './merchants.ts'
+import { type Day, dayOf, q, type Schema, type Source } from './schema.ts'
 import type { Period, UserWord } from './streams.ts'
-import { say, subscriptions, undo, words } from './subscriptions.ts'
+import {
+  idOf,
+  type Kept,
+  plans,
+  say,
+  subscriptions,
+  suggest,
+  undo,
+  unsettled,
+  words,
+} from './subscriptions.ts'
 import { decide } from './transfers.ts'
 
 const monthly = (billed: Period = 'month', cancelledOn: Day | null = null): UserWord => ({
@@ -48,14 +58,22 @@ async function open(...rows: Schema['entry'][]) {
     q.insertInto('asset').values(coin('fiat:EUR', 'EUR')),
     ...(rows.length ? [q.insertInto('entry').values(rows)] : []),
   )
-  const list = async (today: Day = '2026-07-01') => {
-    const types = new Map((await categories(db)).map(({ id, type }) => [id, type]))
-    return subscriptions(
-      await movements(db, { all: true }),
+  const context = async () => ({
+    currency: 'EUR' as const,
+    types: new Map((await categories(db)).map(({ id, type }) => [id, type])),
+    prices: [],
+  })
+  const list = async (today: Day = '2026-07-01') =>
+    subscriptions(await movements(db), await words(db), await context(), Date.parse(today))
+  const pending = async (find?: string) => {
+    const { charges, left } = unsettled(
+      await movements(db),
       await words(db),
-      { currency: 'EUR', types, prices: [] },
-      Date.parse(today),
+      await context(),
+      await merchants(db),
+      find,
     )
+    return { memos: charges.map(({ row }) => row.memo), left }
   }
   const brief = async () =>
     (await list()).map(({ period, proof, life, charges }) => [
@@ -64,11 +82,18 @@ async function open(...rows: Schema['entry'][]) {
       life.state,
       charges.map(({ day }) => dayOf(day * 86_400_000)).join(' '),
     ])
-  const ai = (key: MovementKey, billed: Schema['billing']['billed']) =>
-    db.write(q.insertInto('billing').values({ ...key, billed, source: 'ai' }))
+  const ai = (
+    key: MovementKey,
+    billed: Schema['billing']['billed'],
+    cancelledOn: Day | null = null,
+  ) =>
+    db.write(
+      q.deleteFrom('billing').where('accountId', '=', key.accountId).where('ref', '=', key.ref),
+      q.insertInto('billing').values({ ...key, billed, cancelledOn, source: 'ai' }),
+    )
   const said = () =>
     db.read(q.selectFrom('billing').select(['ref', 'billed', 'source']).orderBy('ref'))
-  return { db, list, brief, ai, said }
+  return { db, context, list, brief, pending, ai, said }
 }
 
 test('a subscription has its payee, price, yearly cost and empty slots, and the bank fee stays out of the price', async () => {
@@ -136,7 +161,7 @@ test('a weekly price counts 52 times a year, a quarterly one 4 times', async () 
     ['quarter', 40],
     ['year', 10],
   ] as const) {
-    await say(db, of('card', '2026-01-12'), monthly(billed))
+    await say(db, await movements(db), of('card', '2026-01-12'), monthly(billed))
     expect((await list()).map((found) => [found.period, found.yearly])).toEqual([[billed, yearly]])
   }
 })
@@ -178,7 +203,7 @@ test('what is coming holds every charge of the next year, and a date gone by onl
   ])
   expect(await coming('2026-05-16', paid('2026-05-16', '-3', 'Shop'))).toEqual([])
   const weekly = await open(paid('2026-06-22'), paid('2026-06-29'))
-  await say(weekly.db, of('card', '2026-06-29'), monthly('week'))
+  await say(weekly.db, await movements(weekly.db), of('card', '2026-06-29'), monthly('week'))
   expect((await weekly.list())[0]?.coming.slice(0, 4)).toEqual([
     '2026-07-06',
     '2026-07-13',
@@ -187,14 +212,19 @@ test('what is coming holds every charge of the next year, and a date gone by onl
   ])
 })
 
-test('a cancelled one stays cancelled through a charge booked 3 days later and lives again after that', async () => {
-  const state = async (cancelledOn: Day) => {
-    const { db, list } = await open(...days.map((day) => paid(day)))
-    await say(db, of('card', '2026-03-12'), monthly('month', cancelledOn))
-    return (await list()).map(({ life, cancelledOn }) => [life.state, cancelledOn])
+test('a cancelled one stays cancelled through a charge booked 3 days later and lives again after that, whoever cancelled it', async () => {
+  const state = async (cancelledOn: Day, by: Source) => {
+    const { db, list, ai } = await open(...days.map((day) => paid(day)))
+    const key = of('card', '2026-03-12')
+    await (by === 'user'
+      ? say(db, await movements(db), key, monthly('month', cancelledOn))
+      : ai(key, 'month', cancelledOn))
+    return (await list()).map(({ by, life, cancelledOn }) => [by, life.state, cancelledOn])
   }
-  expect(await state('2026-04-09')).toEqual([['cancelled', '2026-04-09']])
-  expect(await state('2026-04-08')).toEqual([['running', '2026-04-08']])
+  for (const by of ['user', 'ai'] as const) {
+    expect(await state('2026-04-09', by)).toEqual([[by, 'cancelled', '2026-04-09']])
+    expect(await state('2026-04-08', by)).toEqual([[by, 'running', '2026-04-08']])
+  }
 })
 
 test('a charge counts on the day the card was used, where the bank prints it', async () => {
@@ -233,42 +263,47 @@ test('money back, own transfers and what may be one stay out, and a user period 
   const between = (await categories(db)).find(({ type }) => type === 'transfer')
   for (const day of days) await choose(db, of('card', day, 'Loan'), between?.id ?? '')
   expect(await brief()).toEqual([])
-  await say(db, of('card', '2026-02-12', 'Loan'), monthly())
+  await say(db, await movements(db), of('card', '2026-02-12', 'Loan'), monthly())
   expect(await brief()).toEqual([['month', 'user', 'running', days.join(' ')]])
 })
 
-test('an answer is written on the newest charge of its stream, says what it wrote and replaced, and can be taken back', async () => {
+test('an answer is written on the newest charge of its stream, takes its AI words, says what it replaced, and can be taken back', async () => {
   const { db, brief, ai, said } = await open(...days.map((day) => paid(day)))
   const proven = ['month', 'dates', 'running', days.join(' ')]
   const newest = of('card', '2026-04-12')
-  const unsure = { ref: of('card', '2026-01-12').ref, billed: null, source: 'ai' as const }
+  const first = of('card', '2026-01-12')
+  const aside = { ref: first.ref, billed: 'once' as const, source: 'ai' as const }
   await ai(newest, 'year')
-  await ai(of('card', '2026-01-12'), null)
-  expect(await say(db, of('card', '2026-01-12'), once)).toEqual({
+  await ai(first, 'once')
+  expect(await say(db, await movements(db), first, once)).toEqual({
     written: newest,
-    replaced: [{ ...newest, billed: 'year', cancelledOn: null, source: 'ai' }],
+    replaced: [
+      { ...first, billed: 'once', cancelledOn: null, source: 'ai' },
+      { ...newest, billed: 'year', cancelledOn: null, source: 'ai' },
+    ],
   })
-  expect(await said()).toEqual([unsure, { ref: newest.ref, billed: 'once', source: 'user' }])
+  expect(await said()).toEqual([{ ref: newest.ref, billed: 'once', source: 'user' }])
   expect(await brief()).toEqual([])
-  expect(await say(db, of('card', '2026-02-12'), monthly())).toMatchObject({
+  expect(await say(db, await movements(db), of('card', '2026-02-12'), monthly())).toMatchObject({
     written: newest,
     replaced: [{ ...newest, billed: 'once' }],
   })
   expect(await brief()).toEqual([['month', 'user', 'running', days.join(' ')]])
-  expect(await say(db, of('card', '2026-02-12'), null)).toMatchObject({
+  await ai(first, 'once')
+  expect(await say(db, await movements(db), of('card', '2026-02-12'), null)).toMatchObject({
     written: null,
     replaced: [{ ...newest, billed: 'month' }],
   })
   expect(await brief()).toEqual([proven])
-  expect(await said()).toEqual([unsure])
+  expect(await said()).toEqual([aside])
 })
 
 test('another period on a proven plan leaves the rest as a second one until the first is said again', async () => {
   const { db, brief } = await open(...days.map((day) => paid(day)))
   const newest = of('card', '2026-04-12')
-  await say(db, newest, monthly('year'))
+  await say(db, await movements(db), newest, monthly('year'))
   expect((await brief()).map(([period]) => period).toSorted()).toEqual(['month', 'year'])
-  await say(db, newest, monthly())
+  await say(db, await movements(db), newest, monthly())
   expect(await brief()).toEqual([['month', 'user', 'running', days.join(' ')]])
 })
 
@@ -281,9 +316,9 @@ test('a period the dates give without any answer stays dated through answers, on
   const dated = async () =>
     (await list()).map(({ period, proof, dated }) => [period, proof, dated]).toSorted()
   expect(await dated()).toEqual([['month', 'dates', true]])
-  await say(db, of('card', '2026-03-20', 'Domain'), monthly('year'))
+  await say(db, await movements(db), of('card', '2026-03-20', 'Domain'), monthly('year'))
   for (const word of [monthly('month', '2026-04-20'), monthly()]) {
-    await say(db, radio, word)
+    await say(db, await movements(db), radio, word)
     expect(await dated()).toEqual([
       ['month', 'user', true],
       ['year', 'user', false],
@@ -293,33 +328,34 @@ test('a period the dates give without any answer stays dated through answers, on
 
 test('a period the dates got wrong is set on the newest charge and the rest dismissed', async () => {
   const { db, brief, list } = await open(...days.map((day) => paid(day)))
-  await say(db, of('card', '2026-04-12'), monthly('year'))
+  await say(db, await movements(db), of('card', '2026-04-12'), monthly('year'))
   expect((await list()).map(({ period, dated }) => [period, dated]).toSorted()).toEqual([
     ['month', true],
     ['year', false],
   ])
-  await say(db, of('card', '2026-03-12'), once)
+  await say(db, await movements(db), of('card', '2026-03-12'), once)
   expect(await brief()).toEqual([['year', 'user', 'running', '2026-04-12']])
 })
 
 test('undo puts the words of a stream back as they were before the answer', async () => {
   const { db, ai } = await open(...days.map((day) => paid(day)))
   const rows = () => db.read(q.selectFrom('billing').selectAll().orderBy('ref'))
+  await say(db, await movements(db), of('card', '2026-04-12'), monthly('month', '2026-04-20'))
   await ai(of('card', '2026-01-12'), 'year')
-  await ai(of('card', '2026-02-12'), null)
-  await say(db, of('card', '2026-04-12'), monthly('month', '2026-04-20'))
+  await ai(of('card', '2026-02-12'), 'once')
   const before = await rows()
+  expect(before).toHaveLength(3)
   for (const word of [once, monthly('year'), null]) {
-    await undo(db, await say(db, of('card', '2026-01-12'), word))
+    await undo(db, await say(db, await movements(db), of('card', '2026-01-12'), word))
     expect(await rows()).toEqual(before)
   }
-  const said = await say(db, of('card', '2026-01-12'), once)
-  await say(db, of('card', '2026-01-12'), monthly())
+  const said = await say(db, await movements(db), of('card', '2026-01-12'), once)
+  await say(db, await movements(db), of('card', '2026-01-12'), monthly())
   await undo(db, said)
   expect(await rows()).toEqual(before)
 })
 
-test('an answer removes the words of its stream that say otherwise and no others', async () => {
+test('an answer removes the AI words of its stream and the user words that say otherwise, and no others', async () => {
   const bills = days.map((day, at) => paid(day, `-${40 + at * 9}`))
   const { db, brief, ai, said } = await open(
     ...bills,
@@ -327,34 +363,33 @@ test('an answer removes the words of its stream that say otherwise and no others
     paid('2026-01-20', '-30', 'Gym'),
   )
   const gym = { ref: '2026-01-20 Gym', billed: 'year' as const, source: 'user' as const }
-  await say(db, of('card', '2026-01-20', 'Gym'), monthly('year'))
+  await say(db, await movements(db), of('card', '2026-01-20', 'Gym'), monthly('year'))
   const [first, older, , newest] = days.map((day) => of('card', day))
   if (!first || !older || !newest) throw new Error('four bills')
-  await ai(first, null)
-  expect(await say(db, older, monthly())).toEqual({ written: older, replaced: [] })
-  expect(await say(db, older, monthly('month', '2026-04-20'))).toEqual({
+  await ai(first, 'once')
+  expect(await say(db, await movements(db), older, monthly())).toEqual({
+    written: older,
+    replaced: [{ ...first, billed: 'once', cancelledOn: null, source: 'ai' }],
+  })
+  expect(await say(db, await movements(db), older, monthly('month', '2026-04-20'))).toEqual({
     written: newest,
     replaced: [],
   })
   const bill = { source: 'user' as const, billed: 'month' as const }
-  const unsure = { ref: first.ref, billed: null, source: 'ai' as const }
-  expect(await said()).toEqual([
-    unsure,
-    gym,
-    { ref: older.ref, ...bill },
-    { ref: newest.ref, ...bill },
-  ])
-  expect((await say(db, older, once)).replaced).toHaveLength(2)
+  expect(await said()).toEqual([gym, { ref: older.ref, ...bill }, { ref: newest.ref, ...bill }])
+  expect((await say(db, await movements(db), older, once)).replaced).toHaveLength(2)
   expect(await brief()).toEqual([['year', 'user', 'running', '2026-01-20']])
-  expect(await said()).toEqual([unsure, gym, { ref: newest.ref, billed: 'once', source: 'user' }])
-  await say(db, newest, null)
-  expect(await said()).toEqual([unsure, gym])
+  expect(await said()).toEqual([gym, { ref: newest.ref, billed: 'once', source: 'user' }])
+  await say(db, await movements(db), newest, null)
+  expect(await said()).toEqual([gym])
 })
 
 test('a period said on an older charge wins over the once on a newer one it takes in', async () => {
   const { db, brief } = await open(paid('2025-03-05', '-40'), paid('2026-03-08', '-40'))
-  await say(db, of('card', '2026-03-08'), once)
-  expect(await say(db, of('card', '2025-03-05'), monthly('year'))).toMatchObject({
+  await say(db, await movements(db), of('card', '2026-03-08'), once)
+  expect(
+    await say(db, await movements(db), of('card', '2025-03-05'), monthly('year')),
+  ).toMatchObject({
     written: of('card', '2025-03-05'),
     replaced: [{ ...of('card', '2026-03-08'), billed: 'once' }],
   })
@@ -372,16 +407,16 @@ test('a confirmed payee brings none of its money filed as a transfer along, and 
   await ai(of('card', '2026-04-20'), 'year')
   const proven = [['month', 'dates', 'running', days.join(' ')]]
   expect(await brief()).toEqual(proven)
-  await say(db, of('card', '2026-04-12'), monthly())
+  await say(db, await movements(db), of('card', '2026-04-12'), monthly())
   expect(await brief()).toEqual([['month', 'user', 'running', days.join(' ')]])
-  await say(db, of('card', '2026-04-12'), once)
+  await say(db, await movements(db), of('card', '2026-04-12'), once)
   for (const day of days) await choose(db, of('card', day), between?.id ?? '')
   expect(await brief()).toEqual([])
 })
 
 test('a dismissed stream stays hidden when the charge that says so may be a transfer', async () => {
   const { brief, db } = await open(...days.map((day) => paid(day, '-100')))
-  await say(db, of('card', '2026-04-12'), once)
+  await say(db, await movements(db), of('card', '2026-04-12'), once)
   await db.write(q.insertInto('entry').values(paid('2026-04-12', '99', 'Radio', 'joint')))
   expect(await brief()).toEqual([])
 })
@@ -404,6 +439,7 @@ test('only an outgoing payment with a payee can be a subscription', async () => 
     { ...paid('2026-01-14'), kind: 'trade' },
     paid('2026-01-16', '-70', 'Pocket'),
     paid('2026-01-16', '70', 'Pocket', 'joint'),
+    paid('2026-01-17'),
   )
   const refused = [
     of('card', '2026-01-12'),
@@ -413,20 +449,22 @@ test('only an outgoing payment with a payee can be a subscription', async () => 
     of('card', '2026-01-16', 'Pocket'),
   ]
   for (const key of refused)
-    await expect(say(db, key, once)).rejects.toThrow('This movement cannot be a subscription.')
+    await expect(say(db, await movements(db), key, once)).rejects.toThrow(
+      'This movement cannot be a subscription.',
+    )
   expect(await said()).toEqual([])
 })
 
-test('an AI guess is listed apart, leaves when its period passed in silence, and goes with the AI answers', async () => {
+test('an AI guess has a proof of its own, stays as ended after its period passed in silence, and goes with the AI answers', async () => {
   const single = paid('2026-01-12', '-49', 'Cloud')
   const { db, brief, ai, said } = await open(single, paid('2026-06-20', '-3', 'Shop'))
   const key = of('card', '2026-01-12', 'Cloud')
   await ai(key, 'year')
   expect(await brief()).toEqual([['year', 'ai', 'running', '2026-01-12']])
   await db.write(q.updateTable('billing').set({ billed: 'month' }))
-  expect(await brief()).toEqual([])
-  await ai(of('card', '2026-06-20', 'Shop'), null)
-  await say(db, of('card', '2026-06-20', 'Shop'), once)
+  expect(await brief()).toEqual([['month', 'ai', 'ended', '2026-01-12']])
+  await ai(of('card', '2026-06-20', 'Shop'), 'once')
+  await say(db, await movements(db), of('card', '2026-06-20', 'Shop'), once)
   await clearAi(db)
   expect(await said()).toEqual([{ ref: '2026-06-20 Shop', billed: 'once', source: 'user' }])
 })
@@ -466,9 +504,9 @@ test('words outlive a new file, an older file, a removed and returned file, a ne
   }
   await load(spring)
   expect(await brief()).toEqual([])
-  const [newest] = await movements(db, { all: true })
+  const [newest] = await movements(db)
   if (!newest) throw new Error('no movement')
-  await say(db, newest, monthly())
+  await say(db, await movements(db), newest, monthly())
   const held = (...days: Day[]) => [['month', 'user', 'running', days.join(' ')]]
   expect(await brief()).toEqual(held('2026-03-12', '2026-04-14'))
   await load(summer)
@@ -487,4 +525,319 @@ test('words outlive a new file, an older file, a removed and returned file, a ne
   expect(await brief()).toEqual([])
   await load(spring)
   expect(await brief()).toEqual(all)
+})
+
+test('an AI word decides a plan the dates found and never one the user answered', async () => {
+  const { db, list, ai } = await open(
+    ...days.map((day) => paid(day)),
+    paid('2026-03-05', '-49', 'Cloud'),
+    paid('2026-04-05', '-49', 'Cloud'),
+  )
+  await say(db, await movements(db), of('card', '2026-03-05', 'Cloud'), monthly())
+  const shown = async () =>
+    (await list()).map(({ payee, period, proof, by, life, cancelledOn, yearly }) => [
+      'party' in payee && payee.party,
+      period,
+      proof,
+      by,
+      life.state,
+      cancelledOn,
+      Math.round(yearly ?? 0),
+    ])
+  const cloud = ['cloud', 'month', 'user', 'user', 'running', null, 588]
+  const plain = ['radio', 'month', 'dates', null, 'running', null, 120]
+  expect(await shown()).toEqual([plain, cloud])
+  const radio = of('card', '2026-04-12')
+  await ai(radio, 'once')
+  await ai(of('card', '2026-04-05', 'Cloud'), 'year')
+  expect(await shown()).toEqual([['radio', 'month', 'dates', 'ai', 'once', null, 120], cloud])
+  await db.write(q.deleteFrom('billing').where('ref', '=', radio.ref))
+  await ai(of('card', '2026-01-12'), 'once')
+  expect(await shown()).toEqual([plain, cloud])
+  await ai(radio, 'year', '2026-04-20')
+  expect(await shown()).toEqual([
+    ['radio', 'month', 'dates', 'ai', 'cancelled', '2026-04-20', 120],
+    cloud,
+  ])
+  await ai(radio, 'year')
+  expect(await shown()).toEqual([['radio', 'month', 'dates', 'ai', 'running', null, 120], cloud])
+})
+
+test('unsettled charges are the outgoing ones nobody spoke of that can renew, or are billed by an app store, or match what is sought', async () => {
+  const { db, ai, pending } = await open(
+    ...days.map((day) => paid(day)),
+    paid('2026-04-02', '-12.99', 'Stream Co'),
+    paid('2026-04-03', '-30', 'Corner Shop'),
+    paid('2026-03-15', '-50', 'Quota casa'),
+    paid('2026-03-01', '-60', 'Quota anual clube'),
+    paid('2026-03-20', '-25', 'Quotas socio clube'),
+    paid('2026-02-20', '-5', 'Primark'),
+    paid('2026-02-11', '-20', 'APPLE.COM/BILL'),
+    paid('2026-02-01', '-8', 'Gym membership'),
+    paid('2026-02-02', '40', 'Gym membership'),
+    paid('2026-01-30', '-14.99', 'Amazon Prime'),
+    paid('2025-03-01', '-11.99', 'Stream Co'),
+  )
+  for (const [party, name, kind] of [
+    ['radio', 'Radio One', 'streaming'],
+    ['stream co', 'Stream Co', 'streaming'],
+    ['corner shop', 'Corner Shop', 'shop'],
+    ['apple com bill', 'Apple', 'shop'],
+  ] as const)
+    await identify(db, party, (await createMerchant(db, { name, kind })).id)
+  const between = (await categories(db)).find(({ type }) => type === 'transfer')
+  await choose(db, of('card', '2026-03-15', 'Quota casa'), between?.id ?? '')
+  await ai(of('card', '2026-02-01', 'Gym membership'), 'once')
+  const renewing = {
+    memos: [
+      'Stream Co',
+      'Quotas socio clube',
+      'Quota anual clube',
+      'APPLE.COM/BILL',
+      'Amazon Prime',
+    ],
+    left: 0,
+  }
+  expect(await pending()).toEqual(renewing)
+  expect(await pending('!!')).toEqual(renewing)
+  expect(await pending('co')).toEqual({ memos: ['Stream Co', 'Stream Co'], left: 0 })
+  expect(await pending('cor')).toEqual({ memos: ['Corner Shop'], left: 0 })
+  expect(await pending('gym')).toEqual({ memos: ['Gym membership'], left: 0 })
+  expect(await pending('Stream Co Premium')).toEqual({ memos: ['Stream Co', 'Stream Co'], left: 0 })
+  expect(await pending('quota anual')).toEqual({
+    memos: ['Quota anual clube', 'Quotas socio clube'],
+    left: 0,
+  })
+  expect(await pending('one')).toEqual({ memos: [], left: 0 })
+})
+
+test('unsettled lists 60 charges at most, newest first, and counts the rest', async () => {
+  const letter = (at: number) => String.fromCharCode(97 + at)
+  const { pending } = await open(
+    ...Array.from({ length: 62 }, (_, at) =>
+      paid(dayOf(Date.UTC(2026, 0, 1 + at)), '-10', `Quota ${letter(at >> 4)}${letter(at & 15)}`),
+    ),
+  )
+  const { memos, left } = await pending()
+  expect([memos.length, memos[0], left]).toEqual([60, 'Quota dn', 2])
+})
+
+test('suggest writes the AI word on a plan or a charge, never on the user', async () => {
+  const { db, list, said } = await open(
+    ...days.map((day) => paid(day)),
+    paid('2026-04-01', '-30', 'Gym'),
+    paid('2026-03-05', '-49', 'Cloud'),
+    paid('2026-04-05', '-49', 'Cloud'),
+  )
+  await say(db, await movements(db), of('card', '2026-04-01', 'Gym'), monthly())
+  const radio = await idOf(of('card', '2026-04-12'))
+  const gym = await idOf(of('card', '2026-04-01', 'Gym'))
+  const cloud = await idOf(of('card', '2026-04-05', 'Cloud'))
+  const shown = async () =>
+    (await list()).map(({ payee, period, proof, by, life, yearly }) => [
+      'party' in payee && payee.party,
+      period,
+      proof,
+      by,
+      life.state,
+      Math.round(yearly ?? 0),
+    ])
+  const user = { ref: '2026-04-01 Gym', billed: 'month', source: 'user' } as const
+  expect(
+    await suggest(db, [
+      { id: 'f00d', billed: 'year' },
+      { id: gym, billed: 'year' },
+      { id: radio, billed: 'year' },
+      { id: cloud },
+    ]),
+  ).toEqual({
+    saved: 0,
+    skipped: [
+      { id: 'f00d', reason: 'unknown' },
+      { id: gym, reason: 'answered' },
+      { id: radio, reason: 'period' },
+      { id: cloud, reason: 'period' },
+    ],
+  })
+  expect(await said()).toEqual([user])
+  expect(
+    await suggest(db, [
+      { id: radio, billed: 'once', cancelledOn: '2026-04-20' },
+      { id: radio, billed: 'month' },
+    ]),
+  ).toEqual({ saved: 1, skipped: [{ id: radio, reason: 'repeated' }] })
+  expect(await shown()).toEqual([
+    ['radio', 'month', 'dates', 'ai', 'once', 120],
+    ['gym', 'month', 'user', 'user', 'running', 360],
+  ])
+  expect(await suggest(db, [{ id: radio, cancelledOn: '2026-04-20' }])).toEqual({
+    saved: 1,
+    skipped: [],
+  })
+  expect((await list())[0]).toMatchObject({
+    by: 'ai',
+    life: { state: 'cancelled' },
+    cancelledOn: '2026-04-20',
+  })
+  await suggest(db, [{ id: radio, billed: 'month', cancelledOn: null }])
+  await suggest(db, [{ id: cloud, billed: 'month' }])
+  expect(await shown()).toEqual([
+    ['radio', 'month', 'dates', 'ai', 'running', 120],
+    ['cloud', 'month', 'ai', 'ai', 'running', 588],
+    ['gym', 'month', 'user', 'user', 'running', 360],
+  ])
+  expect(await said()).toEqual([
+    user,
+    { ref: '2026-04-05 Cloud', billed: 'month', source: 'ai' },
+    { ref: '2026-04-12 Radio', billed: 'month', source: 'ai' },
+  ])
+  await suggest(db, [{ id: cloud, billed: 'once' }])
+  expect((await shown()).map(([party]) => party)).toEqual(['radio', 'gym'])
+  await db.write(
+    q
+      .insertInto('billing')
+      .values({ ...of('card', '2026-02-12'), billed: 'month', cancelledOn: null, source: 'user' }),
+  )
+  expect(await suggest(db, [{ id: radio, cancelledOn: '2026-04-20' }])).toEqual({
+    saved: 0,
+    skipped: [{ id: radio, reason: 'answered' }],
+  })
+})
+
+test('a lone charge the AI answers becomes a plan that takes its cancel day, ends after its period passed and takes a new answer', async () => {
+  const { db, context, pending } = await open(
+    paid('2026-02-01', '-12.99', 'Stream membership'),
+    paid('2026-06-30', '-3', 'Shop'),
+  )
+  const id = await idOf(of('card', '2026-02-01', 'Stream membership'))
+  expect((await pending()).memos).toEqual(['Stream membership'])
+  const grouped = async () =>
+    plans(
+      await movements(db),
+      await words(db),
+      await context(),
+      await merchants(db),
+      Date.parse('2026-07-01'),
+    ).map(({ group, subscription: { period, by, life } }) => [group, period, by, life.state])
+  expect(await suggest(db, [{ id, billed: 'month', cancelledOn: '2026-03-01' }])).toEqual({
+    saved: 1,
+    skipped: [],
+  })
+  expect(await grouped()).toEqual([['ended', 'month', 'ai', 'cancelled']])
+  expect(await suggest(db, [{ id, cancelledOn: null }])).toEqual({ saved: 1, skipped: [] })
+  expect(await grouped()).toEqual([['ended', 'month', 'ai', 'ended']])
+})
+
+test('an answer the user already turned down through a newer charge is skipped, not saved and hidden', async () => {
+  const { db, list, pending, said } = await open(
+    paid('2026-02-01', '-12.99', 'Stream membership'),
+    paid('2026-03-01', '-12.99', 'Stream membership'),
+    paid('2026-06-30', '-3', 'Shop'),
+  )
+  const feb = await idOf(of('card', '2026-02-01', 'Stream membership'))
+  const mar = await idOf(of('card', '2026-03-01', 'Stream membership'))
+  await suggest(db, [{ id: mar, billed: 'year' }])
+  await say(db, await movements(db), of('card', '2026-03-01', 'Stream membership'), once)
+  expect((await pending()).memos).toEqual(['Stream membership'])
+  expect(await suggest(db, [{ id: feb, billed: 'month' }])).toEqual({
+    saved: 0,
+    skipped: [{ id: feb, reason: 'answered' }],
+  })
+  expect(await list()).toEqual([])
+  expect(await said()).toEqual([
+    { ref: '2026-03-01 Stream membership', billed: 'once', source: 'user' },
+  ])
+})
+
+test('in one call each answer is judged on its own payee in order, so a hidden one neither saves nor blocks another', async () => {
+  const days = ['2026-01-10', '2026-03-12', '2026-04-14'] as const
+  const { db, brief } = await open(
+    ...days.map((day) => paid(day)),
+    paid('2026-06-30', '-3', 'Shop'),
+  )
+  const jan = await idOf(of('card', '2026-01-10'))
+  const mar = await idOf(of('card', '2026-03-12'))
+  await say(db, await movements(db), of('card', '2026-04-14'), once)
+  expect(
+    await suggest(db, [
+      { id: mar, billed: 'month' },
+      { id: jan, billed: 'month' },
+      { id: jan, billed: 'year' },
+    ]),
+  ).toEqual({
+    saved: 1,
+    skipped: [
+      { id: mar, reason: 'answered' },
+      { id: jan, reason: 'answered' },
+    ],
+  })
+  expect(await brief()).toEqual([['year', 'ai', 'running', '2026-01-10']])
+})
+
+test('a new period for a guess replaces the word it grew from, so it stays one plan', async () => {
+  const { db, ai, brief } = await open(
+    paid('2026-03-05', '-49', 'Cloud'),
+    paid('2026-04-05', '-49', 'Cloud'),
+  )
+  await ai(of('card', '2026-03-05', 'Cloud'), 'month')
+  expect(await brief()).toEqual([['month', 'ai', 'running', '2026-03-05 2026-04-05']])
+  const id = await idOf(of('card', '2026-04-05', 'Cloud'))
+  expect(await suggest(db, [{ id, billed: 'quarter' }])).toEqual({ saved: 1, skipped: [] })
+  expect(await brief()).toEqual([['quarter', 'ai', 'running', '2026-04-05']])
+})
+
+test('kept streams match a fresh reading after every change, and only a changed payee is read again', async () => {
+  const { db, context, ai } = await open(
+    ...days.map((day) => paid(day)),
+    ...days.map((day) => paid(day, '-9.99', 'Gym Lda')),
+    ...days.map((day) => paid(day, '-5', 'Cloud')),
+    paid('2026-06-20', '-3', 'Shop'),
+  )
+  const kept: Kept = new Map()
+  const now = Date.parse('2026-07-01')
+  const read = async () => {
+    const input = [await movements(db), await words(db), await context()] as const
+    const found = subscriptions(...input, now, kept)
+    expect(found).toEqual(subscriptions(...input, now))
+    return new Map(found.map(({ payee, charges }) => [JSON.stringify(payee), charges[0]]))
+  }
+  const answer = async (day: Day, memo: string, word: UserWord) =>
+    say(db, await movements(db), of('card', day, memo), word)
+  const file = async (day: Day, memo: string) => {
+    const between = (await categories(db)).find(({ type }) => type === 'transfer')
+    await choose(db, of('card', day, memo), between?.id ?? '')
+  }
+  const set = (ref: string, values: Partial<Schema['entry']>) =>
+    db.write(q.updateTable('entry').set(values).where('ref', '=', ref))
+  const named = (party: string) => JSON.stringify({ party })
+  const [radio, gym, cloud] = [named('radio'), named('gym lda'), named('cloud')] as const
+  const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
+    [radio, () => db.write(q.insertInto('entry').values(paid('2026-05-12')))],
+    [radio, () => answer('2026-05-12', 'Radio', monthly())],
+    [radio, () => answer('2026-05-12', 'Radio', monthly('month', '2026-06-01'))],
+    [radio, () => set('2026-05-12 Radio', { paidAt: Date.parse('2026-05-11') })],
+    [radio, () => set('2026-05-12 Radio', { quantity: String(parseUnits('-10.49', 18)) })],
+    [radio, () => file('2026-02-12', 'Radio')],
+    [gym, () => ai(of('card', '2026-04-12', 'Gym Lda'), 'month', '2026-05-01')],
+    [gym, () => answer('2026-04-12', 'Gym Lda', monthly('month', '2026-05-01'))],
+    [gym, () => answer('2026-04-12', 'Gym Lda', monthly('year', '2026-05-01'))],
+    [gym, () => ai(of('card', '2026-04-12', 'Gym Lda'), 'once')],
+    [gym, () => db.write(q.deleteFrom('entry').where('ref', '=', '2026-01-12 Gym Lda'))],
+    [cloud, () => Promise.all(days.map((day) => file(day, 'Cloud')))],
+  ]
+  let before = await read()
+  expect(before.size).toBe(3)
+  for (const [changed, change] of changes) {
+    await change()
+    const after = await read()
+    for (const payee of [radio, gym, cloud])
+      if (payee !== changed) expect(after.get(payee)).toBe(before.get(payee))
+    expect(after.get(changed)).not.toBe(before.get(changed))
+    before = after
+  }
+  const merchant = await createMerchant(db, { name: 'Gym', kind: 'gym' })
+  await identify(db, 'gym lda', merchant.id)
+  expect((await read()).get(JSON.stringify({ merchantId: merchant.id }))).toBe(before.get(gym))
+  subscriptions([], await words(db), await context(), now, kept)
+  expect(kept.size).toBe(0)
 })

@@ -35,7 +35,7 @@ export const shown = (sync: Sync, syncedAt: number | null): Sync =>
 const state = store<Sync>({ status: 'idle' })
 
 export const syncState = state.get
-export const useSyncState = state.use
+export const useSyncState = state.useValue
 
 export const fail = (error: unknown, currency: Currency | null) =>
   state.set(

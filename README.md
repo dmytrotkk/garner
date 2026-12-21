@@ -32,7 +32,7 @@ Nothing else leaves your Mac.
 
 ## Your AI app
 
-Connect in Settings adds Garner to Claude Desktop, Claude Code, Codex or the ChatGPT app. Your AI app can then read your portfolio and history, sync, manage institutions and accounts, and sort your bank movements into categories. Addresses are masked before they reach a model, and bank descriptions reach it only when you ask it to categorize.
+Connect in Settings adds Garner to Claude Desktop, Claude Code, Codex or the ChatGPT app. Your AI app can then read your portfolio and history, sync, manage institutions and accounts, sort your bank movements into categories, and check your subscriptions against what it knows or your mail, each plan or change it finds applied at once and marked as the AI's. Addresses are masked before they reach a model, and bank descriptions reach it only when you ask it to categorize or to check your subscriptions.
 
 ## Build from source
 

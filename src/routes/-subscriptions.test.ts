@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { account, coin, institution, migrated, moved } from '../../host/fresh.ts'
+import { day } from '../core/format.ts'
 import { movements } from '../data/ledger.ts'
 import { createMerchant, identify, merchants } from '../data/merchants.ts'
 import { type Day, monthOf, q } from '../data/schema.ts'
@@ -7,7 +8,7 @@ import { valuation } from '../data/spending.ts'
 import { say, words } from '../data/subscriptions.ts'
 import { daysOf } from '../data/transfers.ts'
 import { cents } from './-board.ts'
-import { type Estimate, estimated, estimateOf, grouped, monthlyOf } from './-subscriptions.ts'
+import { byAi, type Estimate, estimated, estimateOf, grouped, monthlyOf } from './-subscriptions.ts'
 
 const days = ['2026-01-12', '2026-02-12', '2026-03-12', '2026-04-12'] as const
 const now = Date.parse('2026-04-20')
@@ -33,7 +34,7 @@ async function open(...entries: Paid[]) {
     q.insertInto('entry').values(entries),
   )
   const groups = async () => {
-    const rows = await movements(db, { all: true })
+    const rows = await movements(db)
     return grouped(
       {
         rows,
@@ -64,8 +65,8 @@ test('a biller and a person are bills, a payee nobody named yet is a subscriptio
   expect(await names()).toEqual({
     subscriptions: ['Radio One', 'Unknown'],
     bills: ['Landlord', 'Power Grid'],
-    possible: [],
     ended: [],
+    once: [],
   })
 })
 
@@ -80,7 +81,7 @@ async function guessed() {
       .insertInto('billing')
       .values({ ...key('2026-03-20', 'Domain'), billed: 'year', source: 'ai' }),
   )
-  await say(db, key('2026-04-12', 'Landlord'), {
+  await say(db, await movements(db), key('2026-04-12', 'Landlord'), {
     source: 'user',
     billed: 'month',
     cancelledOn: '2026-04-15',
@@ -88,14 +89,41 @@ async function guessed() {
   return opened
 }
 
-test('an AI guess is possible and a cancelled one ended, whoever is paid', async () => {
-  const { names } = await guessed()
+test('an AI find is a subscription, a cancelled one ended and an AI once apart, whoever is paid', async () => {
+  const { db, names } = await guessed()
   expect(await names()).toEqual({
-    subscriptions: ['Radio'],
+    subscriptions: ['Domain', 'Radio'],
     bills: [],
-    possible: ['Domain'],
     ended: ['Landlord'],
+    once: [],
   })
+  await db.write(
+    q.insertInto('billing').values({ ...key('2026-04-12', 'Radio'), billed: 'once', source: 'ai' }),
+  )
+  expect(await names()).toEqual({
+    subscriptions: ['Domain'],
+    bills: [],
+    ended: ['Landlord'],
+    once: ['Radio'],
+  })
+})
+
+test('a plan names what the AI decided of it', () => {
+  const plan = {
+    proof: 'dates',
+    by: null,
+    life: { state: 'running', next: '2026-12-12' },
+    cancelledOn: null,
+  } as const
+  const cancelled = { state: 'cancelled', lapsed: false } as const
+  const dec3 = `Cancelled by AI on ${day(Date.parse('2026-12-03'))}`
+  expect(byAi(plan)).toBeNull()
+  expect(byAi({ ...plan, by: 'ai' })).toBeNull()
+  expect(byAi({ ...plan, proof: 'ai', by: 'ai' })).toBe('Found by AI')
+  expect(byAi({ ...plan, by: 'ai', life: { state: 'once' } })).toBe('Not recurring by AI')
+  expect(byAi({ ...plan, by: 'ai', life: cancelled, cancelledOn: '2026-12-03' })).toBe(dec3)
+  expect(byAi({ ...plan, proof: 'ai', by: 'ai', cancelledOn: '2026-12-03' })).toBe(dec3)
+  expect(byAi({ ...plan, by: 'user', life: cancelled, cancelledOn: '2026-12-03' })).toBeNull()
 })
 
 test('a month is a twelfth of the yearly cost in the display currency', async () => {
@@ -138,12 +166,14 @@ const radio = [(12.5 * 20) / 31, 12.5, 12.5, 12.5]
 const month = (cancelledOn: Day | null) =>
   ({ source: 'user', billed: 'month', cancelledOn }) as const
 
-test('the estimate leaves out bills and guesses and drops a cancelled plan from its day', async () => {
+test('the estimate leaves out bills, counts what the AI found and drops a cancelled plan from its day', async () => {
   const { db, groups } = await guessed()
   const estimate = async () => estimated(await groups(), '2026-04-20')
-  near(await estimate(), [...radio, 12.5])
-  await say(db, key('2026-04-12', 'Radio'), month('2026-04-15'))
-  near(await estimate(), [...radio.slice(0, 3), (12.5 * 14) / 30, 0])
+  const domain = 12.5 / 12
+  const start = [...radio.slice(0, 2), 12.5 + 12.5 / 31]
+  near(await estimate(), [...start, 12.5 + domain, 12.5 + domain])
+  await say(db, await movements(db), key('2026-04-12', 'Radio'), month('2026-04-15'))
+  near(await estimate(), [...start, (12.5 * 14) / 30 + domain, domain])
 })
 
 test('a cancelled plan counts until its day, unless its statements show a charge missed first', async () => {
@@ -155,7 +185,7 @@ test('a cancelled plan counts until its day, unless its statements show a charge
       .insertInto('entry')
       .values({ ...moved('cash', 'fiat:EUR', '2026-07-20', ten, 'Shop'), ref: 'cash' }),
   )
-  await say(db, key('2026-03-12', 'Radio'), month('2026-04-15'))
+  await say(db, await movements(db), key('2026-03-12', 'Radio'), month('2026-04-15'))
   near(await estimate(), [...radio.slice(0, 3), (12.5 * 14) / 30, 0])
   await db.write(q.insertInto('entry').values(paid('2026-04-20', 'Shop')))
   near(await estimate(), [...radio.slice(0, 3), (12.5 * 10.4375) / 30, 0])
@@ -163,7 +193,7 @@ test('a cancelled plan counts until its day, unless its statements show a charge
 
 test('a plan charged after its cancel day runs again', async () => {
   const { db, groups } = await open(...monthly('Radio'))
-  await say(db, key('2026-03-12', 'Radio'), month('2026-03-15'))
+  await say(db, await movements(db), key('2026-03-12', 'Radio'), month('2026-03-15'))
   const { subscriptions } = await groups()
   expect(subscriptions.map(({ subscription }) => subscription.cancelledOn)).toEqual(['2026-03-15'])
   near(estimated({ subscriptions, ended: [] }, '2026-04-20'), [...radio, 12.5])
@@ -173,7 +203,7 @@ test('an ended plan stops one period after its last charge, cancelled later or n
   const { db, groups } = await open(...monthly('Radio'), paid('2026-06-20', 'Shop'))
   const ended = [...radio, (12.5 * 11.4375) / 31, 0, 0]
   near(estimated(await groups(), '2026-06-25'), ended)
-  await say(db, key('2026-04-12', 'Radio'), month('2026-06-25'))
+  await say(db, await movements(db), key('2026-04-12', 'Radio'), month('2026-06-25'))
   near(estimated(await groups(), '2026-06-25'), ended)
 })
 
@@ -211,7 +241,7 @@ test('a charge late within its reach leaves no dip, a missed one leaves a gap', 
       paid(day, 'Radio'),
     ),
   )
-  await say(late.db, key('2026-04-12', 'Radio'), month(null))
+  await say(late.db, await movements(late.db), key('2026-04-12', 'Radio'), month(null))
   near(estimated(await late.groups(), '2026-04-20'), [...radio, 12.5])
   const missed = await open(
     ...(['2026-01-12', '2026-02-12', '2026-04-12', '2026-05-12', '2026-06-12'] as const).map(
@@ -231,7 +261,11 @@ test('a charge late within its reach leaves no dip, a missed one leaves a gap', 
 test('a weekly plan is 52 weeks over twelve months, a missed week a gap', async () => {
   const weeks = ['01-05', '01-12', '01-19', '02-02', '02-09', '02-16', '02-23'] as const
   const { db, groups } = await open(...weeks.map((day) => paid(`2026-${day}`, 'Gym')))
-  await say(db, key('2026-02-23', 'Gym'), { source: 'user', billed: 'week', cancelledOn: null })
+  await say(db, await movements(db), key('2026-02-23', 'Gym'), {
+    source: 'user',
+    billed: 'week',
+    cancelledOn: null,
+  })
   const rate = (12.5 * 52) / 12
   near(estimated(await groups(), '2026-02-25'), [(rate * 25) / 31, (rate * 27) / 28, rate])
 })

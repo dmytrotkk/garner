@@ -32,11 +32,12 @@ import {
   wholeMonths,
 } from './-blocks.tsx'
 import { type Board, dueOf, renewalsOf } from './-board.ts'
+import { Activity, Asked, activityOf, Discover, OnChain, readOf } from './-chain-cards.tsx'
 import { Coming, Renewals } from './-coming-card.tsx'
 import { Fees, tolled } from './-fee-card.tsx'
 import { MoneyFlow } from './-flow-card.tsx'
 import { billed, Receipt, Split } from './-receipt-card.tsx'
-import { settle } from './-settle.ts'
+import { settle, sizeFor } from './-settle.ts'
 import { Accounts } from './-stack-card.tsx'
 import {
   changedOf,
@@ -57,6 +58,7 @@ type Widget = {
   view: ComponentType<View>
   sizes: readonly Size[]
   list?: true
+  rows?: (board: Board) => number
   filled: (board: Board, nth: number) => boolean
 }
 
@@ -95,6 +97,7 @@ export const tiles = {
     view: Holdings,
     sizes: listed,
     list: true,
+    rows: (board) => coinsOf(board).length,
     filled: (board) => coinsOf(board).length > 0,
   },
   latest: { view: Latest, sizes: listed, list: true, filled: moved },
@@ -135,12 +138,25 @@ export const tiles = {
     list: true,
     filled: (board) => biggestOf(board).length > 0,
   },
+  onchain: {
+    view: OnChain,
+    sizes: listed,
+    list: true,
+    filled: (board) => (readOf(board)?.latest.length ?? 0) > 0,
+  },
+  asked: { view: Asked, sizes: small, filled: (board) => (readOf(board)?.asked.length ?? 0) > 0 },
+  activity: {
+    view: Activity,
+    sizes: ['small', 'medium', 'large'],
+    filled: (board) => activityOf(board).length > 0,
+  },
+  discover: { view: Discover, sizes: small, filled: ({ chain }) => chain.state === 'unread' },
 } as const satisfies Record<string, Widget>
 
 type TileId = keyof typeof tiles
 
 type Placed = {
-  [Id in TileId]: { id: Id; size: (typeof tiles)[Id]['sizes'][number] }
+  [Id in TileId]: { id: Id; size: (typeof tiles)[Id]['sizes'][number]; pinned?: true }
 }[TileId]
 
 export const home: readonly Placed[] = [
@@ -152,17 +168,34 @@ export const home: readonly Placed[] = [
   { id: 'unsorted', size: 'small' },
   { id: 'late', size: 'small' },
   { id: 'mix', size: 'medium' },
+  { id: 'coming', size: 'large' },
   { id: 'account', size: 'small' },
   { id: 'account', size: 'small' },
   { id: 'account', size: 'small' },
   { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'account', size: 'small' },
+  { id: 'latest', size: 'medium' },
+  { id: 'flow', size: 'wide' },
+]
+
+export const all: readonly Placed[] = [
+  { id: 'worth', size: 'large' },
+  { id: 'spent', size: 'small' },
+  { id: 'kept', size: 'small' },
+  { id: 'where', size: 'medium' },
+  { id: 'transfers', size: 'small' },
+  { id: 'unsorted', size: 'small' },
+  { id: 'late', size: 'small' },
+  { id: 'mix', size: 'medium' },
+  { id: 'account', size: 'small' },
   { id: 'institution', size: 'large' },
-  { id: 'institution', size: 'large' },
-  { id: 'institution', size: 'large' },
-  { id: 'institution', size: 'large' },
-  { id: 'balance', size: 'medium' },
-  { id: 'balance', size: 'medium' },
-  { id: 'balance', size: 'medium' },
   { id: 'balance', size: 'medium' },
   { id: 'coming', size: 'large' },
   { id: 'load', size: 'medium' },
@@ -175,6 +208,7 @@ export const home: readonly Placed[] = [
   { id: 'fees', size: 'medium' },
   { id: 'flow', size: 'wide' },
   { id: 'accounts', size: 'large' },
+  { id: 'receipt', size: 'large' },
   { id: 'split', size: 'large' },
   { id: 'between', size: 'large' },
   { id: 'latest', size: 'medium' },
@@ -185,6 +219,39 @@ export const home: readonly Placed[] = [
   { id: 'coin', size: 'medium' },
   { id: 'category', size: 'small' },
   { id: 'rate', size: 'small' },
+  { id: 'discover', size: 'small' },
+  { id: 'asked', size: 'small' },
+  { id: 'onchain', size: 'medium' },
+  { id: 'activity', size: 'medium' },
+]
+
+export const crypto: readonly Placed[] = [
+  { id: 'worth', size: 'wide', pinned: true },
+  { id: 'holdings', size: 'large' },
+  { id: 'coin', size: 'small' },
+  { id: 'coin', size: 'small' },
+  { id: 'coin', size: 'small' },
+  { id: 'coin', size: 'small' },
+  { id: 'coin', size: 'small' },
+  { id: 'coin', size: 'small' },
+  { id: 'coin', size: 'small' },
+  { id: 'coin', size: 'small' },
+  { id: 'discover', size: 'small' },
+  { id: 'asked', size: 'small' },
+  { id: 'onchain', size: 'medium' },
+  { id: 'activity', size: 'medium' },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
+  { id: 'account', size: 'medium', pinned: true },
 ]
 
 type Shown = { id: TileId; size: Size; nth?: number }
@@ -192,10 +259,11 @@ type Shown = { id: TileId; size: Size; nth?: number }
 export const tilesOf = (board: Board, layout: readonly Placed[]): readonly Shown[] =>
   settle(
     layout
-      .map(({ id, size }, index) => {
+      .map(({ id, size, pinned }, index) => {
         const nth = layout.slice(0, index).filter((tile) => tile.id === id).length
         const tile = tiles[id]
-        return { id, size: size as Size, sizes: 'list' in tile ? [size] : tile.sizes, nth }
+        const own = ('rows' in tile && sizeFor(tile.sizes, tile.rows(board))) || size
+        return { id, size: own, sizes: 'list' in tile || pinned ? [own] : tile.sizes, nth }
       })
       .filter(({ id, nth }) => tiles[id].filled(board, nth)),
   )
@@ -206,7 +274,7 @@ export function Tiles({ layout, board }: { layout: readonly Shown[]; board: Boar
       <div className="tiles">
         {layout.map(({ id, size, nth = 0 }) => {
           const { view: Tile } = tiles[id]
-          return <Tile key={`${id} ${nth} ${size}`} size={size} board={board} nth={nth} />
+          return <Tile key={`${id} ${nth}`} size={size} board={board} nth={nth} />
         })}
       </div>
     </div>

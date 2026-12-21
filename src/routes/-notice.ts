@@ -12,7 +12,7 @@ const shown: Dismissal = { state: 'shown' }
 const dismissals = store<Readonly<Record<string, Dismissal>>>({})
 const current = (key: string) => dismissals.get()[key] ?? shown
 
-export const useDismissal = (key: string) => dismissals.use()[key] ?? shown
+export const useDismissal = (key: string) => dismissals.useValue()[key] ?? shown
 export const observe = (key: string, open: number) =>
   dismissals.set({ ...dismissals.get(), [key]: settle(current(key), open) })
 export const dismiss = (key: string, open: number) =>

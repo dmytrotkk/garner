@@ -9,16 +9,8 @@ import { type Column, DataTable } from '../ui/data-table.tsx'
 import { Label } from '../ui/grid.tsx'
 import { Page, Section } from '../ui/page.tsx'
 import { root, useSettings } from './-data.ts'
-import {
-  Confirm,
-  Flowed,
-  Gaps,
-  Included,
-  notice,
-  readable,
-  sends,
-  Transactions,
-} from './-discovery.tsx'
+import { Confirm, Flowed, Gaps, Included, notice, sends, Transactions } from './-discovery.tsx'
+import { readable } from './-onchain.tsx'
 import { type Face, type Meter, RunCard, remaining } from './-run.tsx'
 
 export const Route = createFileRoute('/discovery')({

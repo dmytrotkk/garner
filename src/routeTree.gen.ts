@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root.tsx'
 import { Route as IndexRouteImport } from './routes/index.tsx'
+import { Route as BlocksRouteImport } from './routes/blocks.tsx'
 import { Route as CategoriesRouteImport } from './routes/categories.tsx'
 import { Route as CryptoRouteImport } from './routes/crypto.tsx'
 import { Route as DiscoveryRouteImport } from './routes/discovery.tsx'
@@ -28,6 +29,11 @@ import { Route as MerchantsMerchantIdRouteImport } from './routes/merchants.$mer
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlocksRoute = BlocksRouteImport.update({
+  id: '/blocks',
+  path: '/blocks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CategoriesRoute = CategoriesRouteImport.update({
@@ -106,6 +112,7 @@ const MerchantsMerchantIdRoute = MerchantsMerchantIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/blocks': typeof BlocksRoute
   '/categories': typeof CategoriesRoute
   '/crypto': typeof CryptoRoute
   '/discovery': typeof DiscoveryRoute
@@ -123,6 +130,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/blocks': typeof BlocksRoute
   '/categories': typeof CategoriesRoute
   '/crypto': typeof CryptoRoute
   '/discovery': typeof DiscoveryRoute
@@ -141,6 +149,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/blocks': typeof BlocksRoute
   '/categories': typeof CategoriesRoute
   '/crypto': typeof CryptoRoute
   '/discovery': typeof DiscoveryRoute
@@ -160,6 +169,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/blocks'
     | '/categories'
     | '/crypto'
     | '/discovery'
@@ -177,6 +187,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/blocks'
     | '/categories'
     | '/crypto'
     | '/discovery'
@@ -194,6 +205,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/blocks'
     | '/categories'
     | '/crypto'
     | '/discovery'
@@ -212,6 +224,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BlocksRoute: typeof BlocksRoute
   CategoriesRoute: typeof CategoriesRoute
   CryptoRoute: typeof CryptoRoute
   DiscoveryRoute: typeof DiscoveryRoute
@@ -235,6 +248,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blocks': {
+      id: '/blocks'
+      path: '/blocks'
+      fullPath: '/blocks'
+      preLoaderRoute: typeof BlocksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/categories': {
@@ -340,6 +360,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BlocksRoute: BlocksRoute,
   CategoriesRoute: CategoriesRoute,
   CryptoRoute: CryptoRoute,
   DiscoveryRoute: DiscoveryRoute,

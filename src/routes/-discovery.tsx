@@ -1,32 +1,39 @@
-import { MoneySend01Icon } from '@hugeicons/core-free-icons'
 import { useRouter } from '@tanstack/react-router'
-import { type ReactNode, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { dash, day, plural, short } from '../core/format.ts'
 import { monthAt, period } from '../data/cashflow.ts'
-import type { Effect, Party } from '../data/classify.ts'
 import { exclude } from '../data/crawl.ts'
 import { routescan } from '../data/explorers/routescan.ts'
 import { graph, type Ref } from '../data/graph.ts'
-import { type Known, known, type Pool } from '../data/known.ts'
+import type { Known } from '../data/known.ts'
 import type { Reading } from '../data/reading.ts'
-import { adopt, type Evidence, type Exchange, exchanges, tag, untag } from '../data/roles.ts'
+import { adopt, type Evidence, exchanges, tag, untag } from '../data/roles.ts'
 import type { Address, EvmAccount, Institution } from '../data/schema.ts'
-import type { Valued } from '../data/values.ts'
 import { Card } from '../ui/card.tsx'
 import type { Item } from '../ui/charts/frame.tsx'
 import { type Node, SankeyChart } from '../ui/charts/sankey.tsx'
 import { Copy } from '../ui/copy.tsx'
 import { type Column, DataTable, type Fold } from '../ui/data-table.tsx'
 import { color, type Hue } from '../ui/hues.ts'
-import type { IconSvgElement } from '../ui/icon.tsx'
 import { Section } from '../ui/page.tsx'
 import { Switch } from '../ui/switch.tsx'
 import { Tile } from '../ui/tile.tsx'
 import { Period } from './-cashflow.tsx'
-import { icons } from './-categories.tsx'
 import { scoped } from './-commands.tsx'
 import { root } from './-data.ts'
-import { Amount, Money, useCompact } from './-money.tsx'
+import { Money, useCompact } from './-money.tsx'
+import {
+  faint,
+  lead,
+  linked,
+  marks,
+  type Step,
+  said,
+  sum,
+  sums,
+  venue,
+  worth,
+} from './-onchain.tsx'
 import { spanOf } from './-tile.tsx'
 
 export const sends = 'Reading history sends the addresses of the accounts you include to Routescan.'
@@ -34,31 +41,9 @@ export const sends = 'Reading history sends the addresses of the accounts you in
 export const notice =
   'Privacy notice: Routescan service sees them with your IP and can tell they belong together.'
 
-export const readable = (address: Address) =>
-  !routescan.chains.some((chain) => known.at(chain, address))
-
-type Step = Effect<Address, Valued>
-
 type Row = { id: string; chain: number; time: number; effect: Step }
 
-export const marks: Record<Step['kind'], { icon: IconSvgElement; hue: Hue }> = {
-  swap: { icon: icons.repeat, hue: 'blue' },
-  move: { icon: icons.transfer, hue: 'brass' },
-  reward: { icon: icons.percent, hue: 'green' },
-  deposit: { icon: icons.bank, hue: 'brass' },
-  withdrawal: { icon: icons.bank, hue: 'brass' },
-  received: { icon: icons.receive, hue: 'gray' },
-  sent: { icon: MoneySend01Icon, hue: 'gray' },
-  fee: { icon: icons.fuel, hue: 'gray' },
-}
-
 type Candidate = Reading['candidates'][number]
-
-const pools: Record<Pool, string> = {
-  v2: 'a V2 style pool',
-  v3: 'a V3 style pool',
-  curve: 'a Curve style pool',
-}
 
 const paint: Record<Known['kind'], Hue> = {
   staking: 'green',
@@ -68,43 +53,8 @@ const paint: Record<Known['kind'], Hue> = {
   token: 'gray',
 }
 
-export const venue = (exchange: Exchange) => (exchange === 'Other' ? 'another exchange' : exchange)
-
-const sum = ({ amount, symbol }: Valued, start = false): ReactNode =>
-  amount === null ? (
-    `${start ? 'An' : 'an'} unlisted token`
-  ) : symbol ? (
-    <Amount value={amount} symbol={symbol} />
-  ) : (
-    <>
-      <Amount value={amount} /> of an unlisted token
-    </>
-  )
-
-const sums = (amounts: readonly Valued[], start = false): ReactNode =>
-  amounts.map((amount, index) => (
-    <span key={`${amount.wallet} ${amount.assetId}`}>
-      {index > 0 && ', '}
-      {sum(amount, start && index === 0)}
-    </span>
-  ))
-
-const lead = (effect: Step) => (effect.kind === 'swap' ? effect.sold[0] : effect.amount)
-
-const worth = (effect: Step) => {
-  if (effect.kind !== 'swap') return effect.amount.value
-  const total = (side: readonly Valued[]) =>
-    side.reduce<number | null>(
-      (all, { value }) => (all === null || value === null ? null : all + value),
-      0,
-    )
-  return total(effect.bought) ?? total(effect.sold)
-}
-
 const quiet: Fold<Row> = {
-  when: ({ effect }) =>
-    effect.kind === 'fee' ||
-    ((effect.kind === 'received' || effect.kind === 'sent') && effect.unsought),
+  when: ({ effect }) => faint(effect),
   label: (count) => plural(count, 'fee or unsought token', 'fees and unsought tokens'),
 }
 
@@ -207,8 +157,6 @@ export function Confirm({ candidates }: { candidates: readonly Candidate[] }) {
         return `Its reward claim paid ${name(evidence.to)}.`
     }
   }
-  const linked = ({ evidence }: Candidate) =>
-    evidence.flatMap((found) => ('by' in found ? [found.by] : 'to' in found ? [found.to] : []))[0]
   const columns: readonly Column<Candidate>[] = [
     {
       id: 'address',
@@ -229,14 +177,14 @@ export function Confirm({ candidates }: { candidates: readonly Candidate[] }) {
     },
   ]
   return (
-    <Section title="To confirm">
+    <Section id="confirm" title="To confirm">
       <DataTable
         columns={columns}
         rows={candidates}
         rowKey={({ chain, address }) => `${chain}:${address}`}
         actions={{
           items: (row) => {
-            const own = linked(row)
+            const own = linked(row.evidence)
             return answers(row.chain, row.address, own && wallets.get(own)?.institution, false)
           },
           button: 'Answer',
@@ -343,38 +291,6 @@ export function Transactions({ events, currency }: Pick<Reading, 'events' | 'cur
       ),
     [events],
   )
-  const party = (found: Party<Address>) =>
-    found.kind === 'known' ? found.name : found.kind === 'wallet' ? name(found.id) : null
-  const note = (effect: Step) => {
-    switch (effect.kind) {
-      case 'swap':
-        return !effect.venue
-          ? 'Swap'
-          : effect.venue.by === 'event'
-            ? `Swap in ${pools[effect.venue.pool]}`
-            : effect.venue.role === 'wrapped'
-              ? effect.venue.name
-              : `Swap on ${effect.venue.name}`
-      case 'move':
-        return `Move to ${name(effect.to)}`
-      case 'reward':
-        return `Reward, ${effect.source}`
-      case 'deposit':
-        return `Deposit at ${venue(effect.exchange)}`
-      case 'withdrawal':
-        return `Withdrawal from ${venue(effect.exchange)}`
-      case 'received': {
-        const from = party(effect.from)
-        return from ? `Received from ${from}` : 'Minted'
-      }
-      case 'sent': {
-        const to = party(effect.to)
-        return to ? `Sent to ${to}` : 'Burned'
-      }
-      case 'fee':
-        return 'Gas'
-    }
-  }
   const asked = ({ effect }: Row): { address: Address; tagged: boolean } | undefined => {
     if (effect.kind === 'deposit' || effect.kind === 'withdrawal')
       return { address: effect.at, tagged: true }
@@ -401,7 +317,7 @@ export function Transactions({ events, currency }: Pick<Reading, 'events' | 'cur
                 sum(effect.amount, true)
               )}
             </span>
-            <span className="truncate text-dim">{note(effect)}</span>
+            <span className="truncate text-dim">{said(effect, name)}</span>
           </span>
         </span>
       ),

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { account, coin, institution, migrated } from '../../host/fresh.ts'
-import { fold, ledger, movements } from './ledger.ts'
+import { fold, ledger, movements, scoped, unknownOf } from './ledger.ts'
 import { type AssetId, dayOf, q } from './schema.ts'
 
 const euro = 'fiat:EUR' as const
@@ -64,6 +64,32 @@ test('a window that starts mid-history opens at the first observation minus what
     to: at(3),
     opening: 100n,
     holes: [],
+  })
+})
+
+test('an account is unknown after its last held line and inside its holes, a wallet never', () => {
+  const usd = 'fiat:USD' as const
+  const lines = fold(
+    [fact(at(1), 50n), fact(at(4), 10n), fact(at(2), 5n, 'a1', usd), fact(at(8), -5n, 'a1', usd)],
+    [fact(at(2), 70n), fact(at(6), 90n), fact(at(9), 9n, 'w1')],
+  )
+  expect(unknownOf(lines, '2026-01-10')).toEqual(
+    new Map([
+      [
+        'a1',
+        [
+          { from: '2026-01-02', to: '2026-01-06' },
+          { from: '2026-01-06', to: '2026-01-10' },
+        ],
+      ],
+    ]),
+  )
+  expect(unknownOf(fold([fact(at(1), 5n), fact(at(2), -5n)], []), '2026-01-10')).toEqual(
+    new Map([['a1', []]]),
+  )
+  expect(unknownOf(lines, '2026-01-06').get('a1')?.at(-1)).toEqual({
+    from: '2026-01-02',
+    to: '2026-01-06',
   })
 })
 
@@ -173,7 +199,7 @@ test('the ledger of an institution folds the entries and balances of its account
         leg('row:c', 'amount', at(4), '9', null),
       ]),
   )
-  expect(await movements(db, { accountId: 'a1' })).toEqual([
+  expect(scoped(await movements(db), { accountId: 'a1' })).toEqual([
     {
       ref: 'row:c',
       time: at(4),
@@ -205,6 +231,6 @@ test('the ledger of an institution folds the entries and balances of its account
       transfer: { state: 'unmatched' },
     },
   ])
-  expect(await movements(db, { accountId: 'a2' })).toHaveLength(1)
-  expect(await movements(db, { cash: true })).toHaveLength(4)
+  expect(scoped(await movements(db), { accountId: 'a2' })).toHaveLength(1)
+  expect(scoped(await movements(db), { cash: true })).toHaveLength(4)
 })

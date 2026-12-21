@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, notFound } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { quantity } from '../core/format.ts'
 import { type CategoryRow, type MerchantRow, overview, type RuleRow } from '../data/categories.ts'
@@ -10,10 +10,15 @@ import { Page, Section } from '../ui/page.tsx'
 import { Tile } from '../ui/tile.tsx'
 import { Assigned, hues, icons, kindIcons, kindLabel, typeLabels } from './-categories.tsx'
 import { categoryCommands, merchantCommands, ruleCommands } from './-commands.tsx'
+import { root } from './-data.ts'
 import { ask } from './-layer.ts'
 
 export const Route = createFileRoute('/categories')({
-  loader: ({ context: { db } }) => overview(db),
+  loader: async ({ context: { db }, parentMatchPromise }) => {
+    const { loaderData } = await parentMatchPromise
+    if (!loaderData) throw notFound()
+    return overview(db, loaderData.rows)
+  },
   component: Categories,
 })
 
@@ -105,13 +110,14 @@ function Categories() {
   const { categories, rules, merchants } = Route.useLoaderData()
   const ai = rules.filter(({ source }) => source === 'ai').length
   const aiMerchants = merchants.filter(({ by }) => by === 'ai').length
+  const aiWords = [...root.useLoaderData().words.values()].some(({ source }) => source === 'ai')
   const merchantTable = useMemo(() => merchantColumns(categories), [categories])
   return (
     <Page
       title="Categories"
       action={
         <Button size="sm" onClick={() => ask({ kind: 'add-category' })}>
-          Add category…
+          Add category
         </Button>
       }
     >
@@ -131,7 +137,7 @@ function Categories() {
         }
         action={
           <Button variant="ghost" size="sm" onClick={() => ask({ kind: 'add-merchant' })}>
-            Add merchant…
+            Add merchant
           </Button>
         }
       >
@@ -151,13 +157,13 @@ function Categories() {
           !rules.length && 'No rules yet. Categorize a movement with All like this to make one.'
         }
         action={
-          (ai > 0 || aiMerchants > 0) && (
+          (ai > 0 || aiMerchants > 0 || aiWords) && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => ask({ kind: 'clear-ai', rules: ai, merchants: aiMerchants })}
             >
-              Remove AI answers…
+              Remove AI answers
             </Button>
           )
         }

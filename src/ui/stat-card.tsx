@@ -1,4 +1,4 @@
-import { Link, type LinkProps } from '@tanstack/react-router'
+import { Link, type LinkProps, useLocation, useRouter } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -18,7 +18,10 @@ export type StatCardProps = {
 }
 
 export function StatCard(props: StatCardProps) {
-  const { title, link, figure, caption, under, aside, size, chart, behind, children } = props
+  const { title, figure, caption, under, aside, size, chart, behind, children } = props
+  const router = useRouter()
+  const here = useLocation({ select: ({ href }) => href.split('#')[0] })
+  const link = props.link && router.buildLocation(props.link).href !== here ? props.link : undefined
   return (
     <section className="group relative flex min-w-0 flex-col gap-3 rounded-surface border border-line bg-surface p-4">
       {behind && (
@@ -26,8 +29,15 @@ export function StatCard(props: StatCardProps) {
           {behind}
         </div>
       )}
-      <header className={`flex items-start justify-between gap-3 ${under ? 'grow' : ''}`}>
-        <div className={`flex min-w-0 flex-col ${under ? 'grow self-stretch' : ''}`}>
+      <header className={under ? 'flex grow items-start justify-between gap-3' : 'flow-root'}>
+        {aside && (
+          <div
+            className={`relative z-1 flex shrink-0 gap-2 text-caption text-faint leading-5 ${under ? 'order-last self-stretch' : 'float-right ml-3'}`}
+          >
+            {aside}
+          </div>
+        )}
+        <div className={under ? 'flex min-w-0 grow flex-col self-stretch' : 'contents'}>
           <h2 className={`flex text-dim ${link ? 'transition group-hover:text-ink' : ''}`}>
             {link ? (
               <Link
@@ -45,18 +55,13 @@ export function StatCard(props: StatCardProps) {
             )}
           </h2>
           {figure && (
-            <span className={size === 'small' ? 'text-heading' : 'text-title'}>{figure}</span>
+            <span className={`block ${size === 'small' ? 'text-heading' : 'text-title'}`}>
+              {figure}
+            </span>
           )}
-          {caption && <span className="truncate text-caption text-faint">{caption}</span>}
+          {caption && <span className="block truncate text-caption text-faint">{caption}</span>}
           {under}
         </div>
-        {aside && (
-          <div
-            className={`relative z-1 flex shrink-0 gap-2 text-caption text-faint leading-5 ${under ? 'self-stretch' : ''}`}
-          >
-            {aside}
-          </div>
-        )}
       </header>
       {children}
       {chart && (

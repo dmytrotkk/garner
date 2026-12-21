@@ -23,13 +23,14 @@ import { Row, type RowProps, Rows } from '../ui/rows.tsx'
 import { Key, type Size, type StatCardProps } from '../ui/stat-card.tsx'
 import { Blank, Tile } from '../ui/tile.tsx'
 import { TokenIcon } from '../ui/token.tsx'
-import { placeHues } from './-balance-card.tsx'
 import { BarCard } from './-bar-card.tsx'
 import {
   type Board,
   between,
+  coverOn,
   type Entry,
   type Held,
+  isCoin,
   isLate,
   type Month,
   type Slip,
@@ -41,8 +42,9 @@ import type { Named } from './-keys.tsx'
 import { MixCard } from './-mix-card.tsx'
 import { Amount, code, Money, sum } from './-money.tsx'
 import { type Print, ReceiptStack, StatementPile } from './-piles.tsx'
+import { fit } from './-settle.ts'
 import { Cell, find, inMonth, onDay, quoted, Shell, startOf, timeOf, trailing } from './-tile.tsx'
-import { Change, TrendCard } from './-trend-card.tsx'
+import { Change, TrendCard, toneOf } from './-trend-card.tsx'
 
 export type View = { size: Size; board: Board; nth: number }
 
@@ -112,7 +114,7 @@ export function useCategories() {
   }
 }
 
-export type Category = ReturnType<ReturnType<typeof useCategories>>
+type Category = ReturnType<ReturnType<typeof useCategories>>
 
 const leading = (list: readonly Month[]): readonly string[] => {
   const sums = new Map<string, number>()
@@ -132,17 +134,59 @@ const worths = [
   { key: 'cash', name: 'Cash', hue: classes.cash, link: { to: '/fiat' } },
 ] as const
 
-export function Worth({ size, board: { points, currency, entries } }: View) {
-  const held = worths.filter(({ key }) => points.some((point) => point[key] !== 0))
+const layered = 5
+
+const coinLayers = ({ points, holdings }: Board): readonly Named[] => {
+  const coins = holdings.toSorted((a, b) => b.value - a.value)
+  const layersOf = (named: readonly Held[]): readonly Named[] => {
+    const taken = new Set<Hue>()
+    const layers = named.map(({ id, symbol, link, points: own }) => {
+      const held = new Map(own.map(({ day, crypto }) => [day, crypto]))
+      const hue = [coinHue(id), ...spare].find((each) => !taken.has(each)) ?? 'gray'
+      taken.add(hue)
+      return {
+        key: id,
+        name: symbol,
+        hue,
+        link,
+        values: points.map(({ day }) => held.get(day) ?? 0),
+      }
+    })
+    const rest = points.map(({ crypto }, index) =>
+      Math.max(
+        0,
+        layers.reduce((left, { values }) => left - (values[index] ?? 0), crypto),
+      ),
+    )
+    return rest.some((value) => value >= 0.01)
+      ? [...layers, { key: 'other', name: 'Other', hue: 'gray', values: rest }]
+      : layers
+  }
+  const five = layersOf(coins.slice(0, layered))
+  return five.length > layered ? layersOf(coins.slice(0, layered - 1)) : five
+}
+
+export function Worth({ size, board }: View) {
+  const { scope, points, currency, entries, accounts } = board
+  const layers =
+    scope === 'crypto'
+      ? coinLayers(board)
+      : worths
+          .filter(({ key }) => points.some((point) => point[key] !== 0))
+          .map((each) => ({ ...each, values: points.map((point) => point[each.key]) }))
   return (
     <Cell size={size}>
       <TrendCard
-        title="Net worth"
+        title={scope === 'crypto' ? 'Crypto' : 'Net worth'}
         size={size}
         currency={currency}
         link={entries.length ? find('') : { to: '/crypto' }}
         times={points.map(({ day }) => timeOf(day))}
-        layers={held.map((each) => ({ ...each, values: points.map((point) => point[each.key]) }))}
+        layers={layers}
+        cover={coverOn(
+          accounts,
+          points.map(({ day }) => day),
+        )}
         ranged
         {...(entries.length && { opens: (time) => onDay(dayOf(time)) })}
       />
@@ -271,8 +315,6 @@ export function Kept({ size, board }: View) {
     </Cell>
   )
 }
-
-const fit = (size: Size) => (size === 'large' ? 7 : 3)
 
 type LabelledProps = { category: Pick<Category, 'hue' | 'icon'>; size?: 'sm' | 'md' }
 
@@ -421,19 +463,23 @@ const coinHue = (id: CanonicalId): Hue =>
   ] ??
   'gray'
 
-const isCoin = ({ id }: Held) => !id.startsWith('fiat:')
+const trendHues = { positive: 'green', negative: 'red', dim: 'gray' } as const satisfies Record<
+  ReturnType<typeof toneOf>,
+  Hue
+>
 
 export const coinsOf = ({ holdings }: Pick<Board, 'holdings'>) => holdings.filter(isCoin)
 
 export function Holdings({ size, board }: View) {
   return (
-    <Shell size={size} title="Holdings" link={{ to: '/crypto' }} aside="3 months">
+    <Shell size={size} title="Holdings" link={{ to: '/crypto' }} aside="Price, 3 months">
       <Rows>
         {coinsOf(board)
           .slice(0, fit(size))
           .map(({ id, symbol, amount, value, closes, link }) => {
             const prices = closes.slice(-quarter)
             const [first, last] = [prices[0], prices.at(-1)]
+            const change = first && last ? last / first - 1 : 0
             return (
               <Row
                 key={id}
@@ -445,12 +491,12 @@ export function Holdings({ size, board }: View) {
                   prices.length > 1 && (
                     <Spark
                       label={`${symbol} price over 3 months`}
-                      hue={coinHue(id)}
+                      hue={trendHues[toneOf(change)]}
                       values={prices}
                     />
                   )
                 }
-                detail={prices.length > 1 && first && last && <Change value={last / first - 1} />}
+                detail={prices.length > 1 && first && last && <Change value={change} />}
                 value={<Money value={value} />}
               />
             )
@@ -527,23 +573,38 @@ export function Biggest({ size, board }: View) {
   )
 }
 
-const weeks = 52
+export const weeks = 52
 const keyed = 4
+
+export const daysTo = (through: Day) => {
+  const last = timeOf(through)
+  const start = last - (((new Date(last).getUTCDay() + 6) % 7) + (weeks - 1) * 7) * dayMs
+  return Array.from({ length: (last - start) / dayMs + 1 }, (_, index) =>
+    dayOf(start + index * dayMs),
+  )
+}
+
+const leveled = (values: readonly number[]) => {
+  const ranked = values.filter((value) => value > 0).sort((a, b) => a - b)
+  return (value: number): Square['level'] => {
+    const over = (share: number) => value >= (ranked[Math.floor(ranked.length * share)] ?? 0)
+    return value <= 0 ? 0 : over(0.85) ? 4 : over(0.5) ? 3 : over(0.25) ? 2 : 1
+  }
+}
+
+export const monthMarks = (days: readonly Day[]) =>
+  days.flatMap((day, at) => (day.endsWith('-01') ? [{ at, label: monthShort(timeOf(day)) }] : []))
 
 export function Days({ size, board: { entries, through, currency } }: View) {
   const [at, setAt] = useState<number | null>(null)
   const categoryOf = useCategories()
   const byDay = Map.groupBy(entries.filter(left), ({ day }) => day)
   const key = through.slice(0, 7)
-  const last = timeOf(through)
-  const start = last - (((new Date(last).getUTCDay() + 6) % 7) + (weeks - 1) * 7) * dayMs
-  const cells = Array.from({ length: (last - start) / dayMs + 1 }, (_, index) => {
-    const day = dayOf(start + index * dayMs)
+  const cells = daysTo(through).map((day) => {
     const own = byDay.get(day) ?? []
     const most = own.toSorted((a, b) => a.value - b.value)[0]
     return { day, value: spentOf(own), most: most?.categoryId ?? '' }
   })
-  const ranked = cells.flatMap(({ value }) => (value > 0 ? [value] : [])).sort((a, b) => a - b)
   const days = new Map<string, number>()
   for (const { value, most } of cells)
     if (value > 0 && most) days.set(most, (days.get(most) ?? 0) + 1)
@@ -554,10 +615,7 @@ export function Days({ size, board: { entries, through, currency } }: View) {
     .slice(0, keyed)
   const hueOf = (id: string) => keys.find((key) => key.id === id)?.hue ?? 'gray'
   const other = cells.some(({ value, most }) => value > 0 && hueOf(most) === 'gray')
-  const level = (value: number): Square['level'] => {
-    const over = (share: number) => value >= (ranked[Math.floor(ranked.length * share)] ?? 0)
-    return value <= 0 ? 0 : over(0.85) ? 4 : over(0.5) ? 3 : over(0.25) ? 2 : 1
-  }
+  const level = leveled(cells.map(({ value }) => value))
   const cell = at === null ? undefined : cells[at]
   const first = entries[0]?.day ?? through
   const quiet = cells.filter(
@@ -595,9 +653,7 @@ export function Days({ size, board: { entries, through, currency } }: View) {
       <Heat
         label="Spending by day"
         weeks={weeks}
-        marks={cells.flatMap(({ day }, at) =>
-          day.endsWith('-01') ? [{ at, label: monthShort(timeOf(day)) }] : [],
-        )}
+        marks={monthMarks(cells.map(({ day }) => day))}
         squares={cells.map(({ day, value, most }) => ({
           key: day,
           hue: hueOf(most),
@@ -755,8 +811,7 @@ const Total = ({ value }: { value: number }) => (
 )
 
 export function Places({ size, board }: View) {
-  const { places } = board
-  const hueOf = placeHues(board)
+  const { places, hues } = board
   const whole = sumOf(places)
   const crypto = sumOf(places.filter(({ kind }) => kind === 'crypto'))
   return (
@@ -767,7 +822,7 @@ export function Places({ size, board }: View) {
         size={size}
         figure={plural(places.length, 'place')}
         caption={<Total value={whole} />}
-        blocks={places.map((place) => ({ ...place, hue: hueOf(place.key) }))}
+        blocks={places.map((place) => ({ ...place, hue: hues.places.get(place.key) ?? 'gray' }))}
       />
     </Cell>
   )
@@ -896,6 +951,15 @@ export function Transfers({ board: { transfers } }: View) {
   )
 }
 
+export const unknown = (
+  <span
+    aria-hidden="true"
+    className="grid size-4 shrink-0 place-items-center rounded-chip bg-fill text-dim text-mark"
+  >
+    ?
+  </span>
+)
+
 export function Unsorted({ size, board: { movements } }: View) {
   return (
     <Shell
@@ -911,14 +975,7 @@ export function Unsorted({ size, board: { movements } }: View) {
             key,
             name: party.name,
             link: party.link,
-            lead: (
-              <span
-                aria-hidden="true"
-                className="grid size-4 shrink-0 place-items-center rounded-chip bg-fill text-dim text-mark"
-              >
-                ?
-              </span>
-            ),
+            lead: unknown,
             aside: sum(assetId, quantity),
           }))}
         />

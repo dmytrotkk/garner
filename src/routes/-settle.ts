@@ -11,6 +11,11 @@ const spans: Record<Size, readonly [across: number, down: number]> = {
   large: [2, 2],
   wide: [4, 2],
 }
+export const fit = (size: Size) => (size === 'large' ? 7 : 3)
+
+export const sizeFor = (sizes: readonly Size[], rows: number) =>
+  sizes.find((size) => fit(size) >= rows)
+
 const across = 4
 const whole = 2 ** across - 1
 

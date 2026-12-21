@@ -42,7 +42,7 @@ export const Route = createRootRouteWithContext<Context>()({
       settings(db),
       categories(db),
       merchants(db),
-      movements(db, { all: true }),
+      movements(db),
       words(db),
     ])
     const { movements: open, alike } = pending(rows)
@@ -136,7 +136,7 @@ function Shell() {
           <KitNav />
         ) : (
           <>
-            {pages.slice(0, 6).map(([to, label, icon]) => (
+            {pages.slice(0, 7).map(([to, label, icon]) => (
               <SidebarLink
                 key={to}
                 link={{ to }}
@@ -176,7 +176,7 @@ function Shell() {
                 <SidebarAction
                   muted
                   icon={DashedLineCircleIcon}
-                  label="New institution…"
+                  label="New institution"
                   onSelect={addInstitution}
                 />
               )}

@@ -110,8 +110,7 @@ export async function setNote(db: Db, movement: MovementKey, body: string) {
 
 export type Assignable = Exclude<Movement, { kind: 'trade' }>
 
-const assignable = async (db: Db) =>
-  (await movements(db, { all: true })).filter((moved) => moved.kind !== 'trade')
+const assignable = (rows: readonly Movement[]) => rows.filter((moved) => moved.kind !== 'trade')
 
 export const fields = ['category', 'merchant'] as const
 
@@ -128,7 +127,7 @@ const parties = (all: readonly Assignable[]) =>
   )
 
 export function pending(rows: readonly Movement[]) {
-  const all = rows.filter((moved) => moved.kind !== 'trade')
+  const all = assignable(rows)
   const alike = new Map<string, number>()
   for (const { party, assignment } of all)
     if (party && assignment.state !== 'chosen') alike.set(party, (alike.get(party) ?? 0) + 1)
@@ -143,10 +142,10 @@ const linked = q.selectFrom('identity').where('merchantId', 'is not', null)
 
 const linkedBy = (source: Source) => linked.where('source', '=', source).select('merchantId')
 
-export async function overview(db: Db) {
-  const [list, all, stored, businesses, links] = await Promise.all([
+export async function overview(db: Db, rows: readonly Movement[]) {
+  const all = assignable(rows)
+  const [list, stored, businesses, links] = await Promise.all([
     categories(db),
-    assignable(db),
     rules(db),
     merchants(db),
     db.read(linked.select(['merchantId', 'source'])),
@@ -191,7 +190,7 @@ export async function overview(db: Db) {
   }
 }
 
-const amountOf = ({ quantity, assetId }: Assignable) =>
+export const amountOf = ({ quantity, assetId }: Pick<Movement, 'quantity' | 'assetId'>) =>
   `${formatUnits(quantity, scale)} ${assetId.replace(/^fiat:/, '')}`
 
 function queue(
@@ -294,15 +293,16 @@ function accept(
 const batch = 60
 
 export async function categorize(db: Db, answers: readonly Answer[], now = Date.now()) {
-  const [list, all, stored, accounts, businesses] = await Promise.all([
+  const [list, rows, stored, accounts, businesses] = await Promise.all([
     categories(db),
-    assignable(db),
+    movements(db),
     rules(db),
     db.read(q.selectFrom('account').select(['id', 'name'])),
     merchants(db),
   ])
   if (!list.length)
     throw new Error('There are no categories. Ask the user to add some in Garner, Categories.')
+  const all = assignable(rows)
   const names = new Map(accounts.map(({ id, name }) => [id, name]))
   const categoryNames = new Map(list.map(({ id, name }) => [id, name]))
   const merchantNames = new Map(businesses.map(({ id, name }) => [id, name]))

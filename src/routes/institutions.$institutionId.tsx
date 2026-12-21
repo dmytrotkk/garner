@@ -3,8 +3,7 @@ import { useState } from 'react'
 import { latest, monthAt, period } from '../data/cashflow.ts'
 import { history } from '../data/history.ts'
 import { imports } from '../data/imports.ts'
-import { movements } from '../data/ledger.ts'
-import { months, valuation } from '../data/spending.ts'
+import { totalsOf } from '../data/spending.ts'
 import { Actions } from '../ui/actions.tsx'
 import { BlendChart } from '../ui/charts/blend.tsx'
 import { menuOn } from '../ui/menu.tsx'
@@ -18,30 +17,28 @@ import { root } from './-data.ts'
 import { History } from './-history.tsx'
 import { faceOf } from './-institutions.tsx'
 import { Money } from './-money.tsx'
-import { monthly, recent } from './-movements.tsx'
+import { listed, monthly, recent } from './-movements.tsx'
 import { useNotices } from './-notices.tsx'
 
 export const Route = createFileRoute('/institutions/$institutionId')({
   loader: async ({ context: { db }, params, parentMatchPromise }) => {
-    const [{ loaderData }, files, past, rows] = await Promise.all([
+    const [{ loaderData }, files, past] = await Promise.all([
       parentMatchPromise,
       imports(db, params.institutionId),
       history(db, { institutionId: params.institutionId }),
-      movements(db, { institutionId: params.institutionId }),
     ])
     const institution = loaderData?.institutions.find(({ id }) => id === params.institutionId)
     if (!loaderData || !institution) throw notFound()
-    const { byCategory } = loaderData
-    const [spending, context, ...each] = await Promise.all([
-      months(db, rows),
-      valuation(db, rows),
-      ...institution.accounts.map(async ({ id }) => {
+    const { byCategory, context } = loaderData
+    const ids = new Set(institution.accounts.map(({ id }) => id))
+    const { rows, ...spending } = listed(loaderData, { accountIds: ids })
+    const slices = new Map(
+      institution.accounts.map(({ id }) => {
         const mine = rows.filter((row) => row.accountId === id)
-        const own = await months(db, mine)
-        return [id, recent(byCategory, own.totals, mine)] as const
+        return [id, recent(byCategory, totalsOf(mine, context), mine)] as const
       }),
-    ])
-    return { institution, files, past, spending, rows, context, slices: new Map(each) }
+    )
+    return { institution, files, past, spending, rows, context, slices }
   },
   component: InstitutionPage,
 })

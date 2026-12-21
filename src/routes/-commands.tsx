@@ -1,5 +1,6 @@
 import {
   Add01Icon,
+  DashboardSquare01Icon,
   DiscoverCircleIcon,
   EthereumIcon,
   FileImportIcon,
@@ -37,6 +38,7 @@ export const pages = [
   ['/subscriptions', 'Subscriptions', Repeat, ['recurring', 'bills']],
   ['/categories', 'Categories', Tag01Icon, ['merchants', 'rules']],
   ['/discovery', 'Discovery', DiscoverCircleIcon, ['on chain', 'wallets', 'history']],
+  ['/blocks', 'Blocks', DashboardSquare01Icon, ['tiles', 'cards']],
   ['/movements', 'Movements', TransactionHistoryIcon, ['transactions']],
   ['/settings', 'Settings', Settings01Icon, ['currency', 'privacy', 'connect']],
 ] as const
@@ -196,16 +198,16 @@ export const subscriptionCommands = (
   { key, row: { accountId, ref }, party: { name }, subscription }: Line,
   answer: (word: UserWord) => Promise<void>,
 ) => {
-  const { period, proof, dated, life, cancelledOn } = subscription
+  const { period, dated, life, cancelledOn } = subscription
   const action = scoped({ id: key, name }, 'Actions')
   const prompt = { movement: { accountId, ref }, title: name, period }
   const confirm = () => answer({ source: 'user', billed: period, cancelledOn: null })
   return [
-    ...(proof === 'ai' ? [action('confirm', 'Confirm', 'checkmark', confirm)] : []),
+    ...(life.state === 'once' ? [action('recurring', 'Recurring', 'repeat', confirm)] : []),
     ...(dated
       ? []
       : [action('period', 'Change period', 'pencil', { kind: 'period', ...prompt, cancelledOn })]),
-    ...(proof !== 'ai' && (life.state === 'running' || life.state === 'late')
+    ...(life.state === 'running' || life.state === 'late'
       ? [
           action('cancelled', 'Cancelled', 'calendar.badge.minus', {
             kind: 'cancelled',
@@ -214,7 +216,13 @@ export const subscriptionCommands = (
         ]
       : []),
     ...(cancelledOn ? [action('resume', 'Not cancelled', 'arrow.uturn.backward', confirm)] : []),
-    action('once', 'Not recurring', 'xmark', () => answer({ source: 'user', billed: 'once' })),
+    ...(life.state === 'once'
+      ? []
+      : [
+          action('once', 'Not recurring', 'xmark', () =>
+            answer({ source: 'user', billed: 'once' }),
+          ),
+        ]),
   ]
 }
 

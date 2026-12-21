@@ -155,8 +155,7 @@ test('an account fed by movements is valued at its closing: an overdraft subtrac
       ]),
     q.insertInto('price').values({ assetId: euro.id, day: '2026-09-20', usd: 1.25 }),
   )
-  const { total, crypto, fiat, institutions, holdings } = await portfolio(db)
-  expect(crypto).toBeCloseTo(5002.0011, 9)
+  const { total, fiat, institutions, holdings } = await portfolio(db)
   expect(fiat).toBe(-37.5)
   expect(holdings.map(({ symbol, share }) => [symbol, share])).toEqual([
     ['ETH', 5000 / 5002.0011],
@@ -176,7 +175,6 @@ test('an account fed by movements is valued at its closing: an overdraft subtrac
       crypto: 0,
       fiat: -37.5,
       cash: true,
-      coins: false,
       positions: [{ id: euro.id, quantity: -30_000_000_000_000_000_000n, amount: -30 }],
     },
   ])
@@ -207,17 +205,15 @@ test('an account that holds a currency is cash, at a zero closing or with no pri
   const { fiat, institutions } = await portfolio(db)
   expect(fiat).toBe(6.25)
   expect(
-    institutions.map(({ accounts }) =>
-      accounts.map(({ name, cash, coins }) => [name, cash, coins]),
-    ),
+    institutions.map(({ accounts }) => accounts.map(({ name, cash }) => [name, cash])),
   ).toEqual([
-    [['ledger', false, true]],
-    [['hot', false, true]],
+    [['ledger', false]],
+    [['hot', false]],
     [
-      ['Bank', true, false],
-      ['Savings', true, false],
-      ['Empty', false, false],
-      ['Broker', true, true],
+      ['Bank', true],
+      ['Savings', true],
+      ['Empty', false],
+      ['Broker', true],
     ],
   ])
 })
@@ -235,7 +231,6 @@ test('an institution scope narrows the total, the holdings and the institutions'
 test('an empty database has an empty portfolio', async () => {
   expect(await portfolio(await migrated())).toEqual({
     total: 0,
-    crypto: 0,
     fiat: 0,
     institutions: [],
     holdings: [],

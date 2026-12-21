@@ -48,6 +48,8 @@ export function Columns(props: Props) {
         const tall = height >= named
         const top = tall ? 20 : 4
         const floor = height - inset
+        const melt = (floor - top) / 50
+        const reach = melt * 3
         const band = (width - inset * 2 + gap) / times.length
         const wide = band - gap
         const left = (index: number) => inset + band * index
@@ -59,8 +61,15 @@ export function Columns(props: Props) {
         return (
           <>
             <defs>
-              <filter id={`${id}melt`} x="0" y="0" width="100%" height="100%">
-                <feGaussianBlur stdDeviation={`0 ${(floor - top) / 50}`} />
+              <filter
+                id={`${id}melt`}
+                filterUnits="userSpaceOnUse"
+                x={0}
+                y={-reach}
+                width={width}
+                height={height + reach * 2}
+              >
+                <feGaussianBlur stdDeviation={`0 ${melt}`} />
               </filter>
               <mask
                 id={`${id}columns`}

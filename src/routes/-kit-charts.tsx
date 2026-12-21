@@ -102,7 +102,7 @@ function Lines() {
             { id: 'worth', size: 'large' },
             { id: 'spent', size: 'small' },
             { id: 'coin', size: 'small' },
-            { id: 'coin', size: 'medium' },
+            { id: 'coin', size: 'medium', nth: 1 },
           ]}
           board={samples.full}
         />
@@ -182,8 +182,8 @@ function Family() {
           layout={[
             { id: 'months', size: 'large' },
             { id: 'kept', size: 'medium' },
-            { id: 'kept', size: 'small' },
-            { id: 'months', size: 'small' },
+            { id: 'kept', size: 'small', nth: 1 },
+            { id: 'months', size: 'small', nth: 1 },
           ]}
           board={samples.full}
         />

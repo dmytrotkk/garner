@@ -35,7 +35,7 @@ function useHeadline(title: string) {
 }
 
 export function Headline() {
-  const { title, shown } = headline.use()
+  const { title, shown } = headline.useValue()
   return (
     <span
       aria-hidden="true"

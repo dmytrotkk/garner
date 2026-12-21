@@ -2,18 +2,32 @@ import { expect, test } from 'bun:test'
 import { parseUnits } from 'viem'
 import { account, coin, held, institution, migrated, moved } from '../../host/fresh.ts'
 import { categories, categorize, pending, setRule } from '../data/categories.ts'
+import { include, keep, land } from '../data/crawl.ts'
+import type { Touch, Tx } from '../data/explorer.ts'
 import { proposals } from '../data/flows.ts'
 import { closes, worths } from '../data/history.ts'
 import { movements } from '../data/ledger.ts'
 import { createMerchant, identify, merchants } from '../data/merchants.ts'
 import { portfolio } from '../data/portfolio.ts'
 import { parse } from '../data/query.ts'
-import { type Day, dayOf, q } from '../data/schema.ts'
+import { type Address, type Day, dayOf, type Hash, q } from '../data/schema.ts'
 import { setSetting } from '../data/settings.ts'
-import { months, valuation } from '../data/spending.ts'
+import { totalsOf, valuation } from '../data/spending.ts'
 import { say, words } from '../data/subscriptions.ts'
 import { decide } from '../data/transfers.ts'
-import { between, billOf, boardOf, cents, dueOf, monthsAhead, renewalsOf } from './-board.ts'
+import {
+  between,
+  billOf,
+  boardOf,
+  cents,
+  chainedOf,
+  chainOf,
+  coverOn,
+  cryptoBoardOf,
+  dueOf,
+  monthsAhead,
+  renewalsOf,
+} from './-board.ts'
 import { matching } from './-search.tsx'
 import { grouped, monthlyOf } from './-subscriptions.ts'
 
@@ -64,7 +78,7 @@ async function owned() {
   await identify(db, 'shop', (await createMerchant(db, { name: 'Corner', kind: 'shop' })).id)
   const load = async (imported: ReadonlyMap<string, number> = new Map()) => {
     const [rows, overview, businesses, history, sorted] = await Promise.all([
-      movements(db, { all: true }),
+      movements(db),
       portfolio(db),
       merchants(db),
       worths(db, now),
@@ -83,17 +97,81 @@ async function owned() {
     }
     const extra = { ...history, closes: series, imported }
     const total = (q: string) => matching(data, parse(q, dayOf(now))).total
-    return { ...boardOf(data, extra, now), groups: grouped(data, now), total }
+    const { onchain } = await chainedOf(db, Promise.resolve({ loaderData: data }))
+    return {
+      ...boardOf(data, extra, now),
+      onchain: chainOf(data, onchain),
+      crypto: cryptoBoardOf(data, extra, now),
+      groups: grouped(data, now),
+      total,
+    }
   }
   return { db, load }
 }
 
+test('the crypto board holds only coins, their places, accounts and line, and no movements', async () => {
+  const { load } = await owned()
+  const { scope, accounts, hues, crypto } = await load()
+  expect([scope, crypto.scope]).toEqual(['all', 'crypto'])
+  expect(crypto.holdings.map(({ symbol, value }) => [symbol, value])).toEqual([['ETH', 2500]])
+  expect(crypto.places.map(({ key, kind, value }) => [key, kind, value])).toEqual([
+    ['vault', 'crypto', 2500],
+  ])
+  expect(crypto.accounts.map(({ key, value, holdings }) => [key, value, holdings.length])).toEqual([
+    ['cold', 2500, 1],
+  ])
+  expect(crypto.points.every(({ cash }) => cash === 0)).toBe(true)
+  expect([crypto.points[0]?.day, crypto.points.at(-1)?.crypto]).toEqual(['2026-03-01', 2000])
+  expect(crypto.accounts[0]?.points[0]?.day).toBe('2026-03-01')
+  expect(crypto.accounts[0]?.paint).toEqual(accounts.find(({ key }) => key === 'cold')?.paint)
+  expect(crypto.hues).toEqual(hues)
+  expect(crypto.entries).toEqual([])
+  const [eth] = crypto.holdings
+  expect(eth?.points[0]?.day).toBe('2026-03-01')
+  expect(eth?.points.at(-1)).toEqual(crypto.points.at(-1))
+  expect(crypto.accounts[0]?.holdings[0]?.points).toEqual([])
+})
+
+test('the crypto board keeps an institution whose debt outweighs its coins, and prints no cash', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q.insertInto('asset').values(coin('fiat:USD', 'USD')),
+    q.insertInto('price').values({ assetId: 'fiat:USD', day: '2026-01-01', usd: 1 }),
+    q.insertInto('institution').values([institution('rev'), institution('old')]),
+    q
+      .insertInto('account')
+      .values([account('rev-coin', 'rev'), account('rev-card', 'rev'), account('past', 'old')]),
+    q
+      .insertInto('balance')
+      .values([
+        held('rev-coin', eth.id, '2026-03-01', wei('0.1')),
+        held('past', eth.id, '2026-03-01', wei('1')),
+        held('past', eth.id, '2026-04-01', '0'),
+      ]),
+    q
+      .insertInto('entry')
+      .values([
+        moved('rev-card', 'fiat:EUR', '2026-03-02', wei('-1000'), 'Card'),
+        moved('past', 'fiat:USD', '2026-01-02', wei('50'), 'Pay'),
+      ]),
+  )
+  const { places, accounts, crypto } = await load()
+  const sum = (list: readonly { value: number }[]) =>
+    list.reduce((all, { value }) => all + value, 0)
+  expect(places.some(({ key }) => key === 'rev')).toBe(false)
+  expect(crypto.places.find(({ key }) => key === 'rev')?.value).toBe(250)
+  expect(sum(crypto.places)).toBe(sum(crypto.accounts))
+  expect(accounts.find(({ key }) => key === 'past')?.print).toMatchObject({ assetId: 'fiat:USD' })
+  expect(crypto.accounts.find(({ key }) => key === 'past')?.print).toBeNull()
+})
+
 test('tiles add up to the months of the spending page, in the display currency, hidden fees included', async () => {
   const { db, load } = await owned()
-  for (const { key, with: peer } of proposals(await movements(db, { all: true })))
+  for (const { key, with: peer } of proposals(await movements(db)))
     await decide(db, key, { state: 'paired', with: peer })
   const { currency, months: list, entries } = await load()
-  const { totals } = await months(db, await movements(db, { all: true }))
+  const rows = await movements(db)
+  const totals = totalsOf(rows, await valuation(db, rows))
   expect(currency).toBe('EUR')
   expect(list.map(({ key, whole }) => [key, whole])).toEqual([
     ['2026-01', true],
@@ -136,19 +214,19 @@ test('what waits for a category keeps what the AI was unsure of and leaves out a
   const { db, load } = await owned()
   const counts = async () => [
     (await load()).movements.count,
-    pending(await movements(db, { all: true })).movements,
+    pending(await movements(db)).movements,
   ]
   expect(await counts()).toEqual([5, 5])
   await categorize(db, [{ party: 'kiosk', category: null }])
   expect(await counts()).toEqual([5, 4])
-  for (const { key, with: peer } of proposals(await movements(db, { all: true })))
+  for (const { key, with: peer } of proposals(await movements(db)))
     await decide(db, key, { state: 'paired', with: peer })
   expect(await counts()).toEqual([1, 0])
 })
 
 test('account cards hold what each account holds, transfers between your own accounts included', async () => {
   const { db, load } = await owned()
-  for (const { key, with: peer } of proposals(await movements(db, { all: true })))
+  for (const { key, with: peer } of proposals(await movements(db)))
     await decide(db, key, { state: 'paired', with: peer })
   const { accounts, points } = await load()
   expect(accounts.map(({ name, value }) => [name, Math.round(value * 100) / 100])).toEqual([
@@ -177,7 +255,7 @@ const paying = (on: string, memo: string, amounts: readonly string[]) =>
 test('money between accounts is what was sent, on its day, and only once confirmed', async () => {
   const { db, load } = await owned()
   expect((await load()).hops).toEqual([])
-  for (const { key, with: peer } of proposals(await movements(db, { all: true })))
+  for (const { key, with: peer } of proposals(await movements(db)))
     await decide(db, key, { state: 'paired', with: peer })
   const { hops, accounts } = await load()
   expect(hops).toEqual([
@@ -200,6 +278,7 @@ test('what is coming up is what the totals of the Subscriptions page count, soon
   )
   await say(
     db,
+    await movements(db),
     { accountId: 'current', ref: '2026-03-15 Paper' },
     { source: 'user', billed: 'month', cancelledOn: '2026-03-16' },
   )
@@ -227,7 +306,12 @@ test('renewals are what is paid a few times a year, through the month before thi
     ['2026-03-30 Insurance', 'quarter'],
     ['2026-03-02 Pass', 'half year'],
   ] as const)
-    await say(db, { accountId: 'current', ref }, { source: 'user', billed, cancelledOn: null })
+    await say(
+      db,
+      await movements(db),
+      { accountId: 'current', ref },
+      { source: 'user', billed, cancelledOn: null },
+    )
   const board = await load()
   expect(monthsAhead(board.today)).toHaveLength(12)
   expect([monthsAhead(board.today)[0], monthsAhead(board.today)[11]]).toEqual([
@@ -269,7 +353,7 @@ test('fees count each movement once, by what they were paid for, with tax on inc
   await db.write(q.insertInto('entry').values(extra))
   const category = (await categories(db)).find(({ name }) => name === 'Fees')?.id ?? ''
   await setRule(db, 'upkeep', category)
-  for (const { key, with: peer } of proposals(await movements(db, { all: true })))
+  for (const { key, with: peer } of proposals(await movements(db)))
     await decide(db, key, { state: 'paired', with: peer })
   const { fees, total } = await load()
   expect(
@@ -330,6 +414,7 @@ test('subscriptions and bills add up to a month of the Subscriptions page, a yea
   await identify(db, 'power', (await createMerchant(db, { name: 'Grid', kind: 'utility' })).id)
   await say(
     db,
+    await movements(db),
     { accountId: 'current', ref: '2026-03-17 Domain' },
     { source: 'user', billed: 'year', cancelledOn: null },
   )
@@ -378,6 +463,7 @@ test('the fixed part of a month and the estimate keep what has since been cancel
   await db.write(q.insertInto('entry').values(paying('15', 'Paper', ['-5', '-5', '-5'])))
   await say(
     db,
+    await movements(db),
     { accountId: 'current', ref: '2026-03-15 Paper' },
     { source: 'user', billed: 'month', cancelledOn: '2026-03-16' },
   )
@@ -430,4 +516,133 @@ test('the lines of a monthly receipt add up to its total to the cent, the rest f
   const eating = billOf(bill, entries, 8).find(({ id }) => id === named.get('Eating out'))
   expect(eating).toMatchObject({ count: 2, value: 8.34 })
   expect(billOf({ ...bill, out: 0, categories: new Map() }, entries, 8)).toEqual([])
+})
+
+test('on chain, Crypto invites while a wallet is unread, then shows what was read', async () => {
+  const { db, load } = await owned()
+  const main: Address = `0x${'a1'.repeat(20)}`
+  const friend: Address = `0x${'b1'.repeat(20)}`
+  const junk: Address = `0x${'c3'.repeat(20)}`
+  const sent = Date.parse('2026-04-05T12:00:00Z')
+  const pay = 10n ** 18n
+  const hash = (index: number): Hash => `0x${index.toString(16).padStart(64, '0')}`
+  const touch = (index: number, signed: boolean, hits: Touch['hits']): Touch => ({
+    hash: hash(index),
+    block: index,
+    time: sent + index,
+    signed,
+    hits,
+  })
+  const tx = (index: number): Tx => ({
+    chain: 1,
+    hash: hash(index),
+    block: index,
+    position: 0,
+    time: sent + index,
+    from: main,
+    to: friend,
+    created: null,
+    value: pay,
+    input: '0x',
+    status: 'success',
+    fee: 10n ** 15n,
+    logs: [],
+    calls: [],
+  })
+  expect((await load()).onchain).toEqual({ state: 'none' })
+  await db.write(
+    q.insertInto('account').values(account('main', 'vault', main)),
+    q.insertInto('token').values({
+      id: 'eip155:1/native',
+      coin: 'ethereum',
+      symbol: 'eth',
+      name: 'Ethereum',
+      rank: 1,
+      seenAt: 1,
+    }),
+  )
+  expect((await load()).onchain).toEqual({ state: 'unread' })
+  await db.write(
+    include('main', [1]),
+    q.insertInto('price').values({ assetId: 'fiat:EUR', day: '2026-04-05', usd: 1.25 }),
+  )
+  expect((await load()).onchain).toEqual({ state: 'unread' })
+  await db.write(
+    ...land(
+      { accountId: 'main', chain: 1, state: 'listing', from: 0 },
+      { type: 'settle', through: 9, held: { 'eip155:1/native': '0' } },
+      [
+        touch(1, true, [
+          { peer: friend, assetId: 'eip155:1/native', quantity: -pay, decimals: 18 },
+        ]),
+        touch(2, true, [
+          { peer: friend, assetId: 'eip155:1/native', quantity: -pay, decimals: 18 },
+        ]),
+        touch(3, false, [
+          { peer: junk, assetId: `eip155:1/erc20:${junk}`, quantity: 500n, decimals: 0 },
+        ]),
+      ],
+    ),
+    keep(tx(1)),
+    keep(tx(2)),
+  )
+  const { onchain } = await load()
+  if (onchain.state !== 'read') throw new Error(onchain.state)
+  expect(
+    onchain.latest.map(({ said, wallet, value, amounts }) => [
+      said,
+      wallet,
+      value,
+      amounts[0]?.symbol,
+    ]),
+  ).toEqual([
+    ['Sent to 0xb1b1…b1b1', 'main', 1600, 'ETH'],
+    ['Sent to 0xb1b1…b1b1', 'main', 1600, 'ETH'],
+  ])
+  expect([...onchain.days]).toEqual([['2026-04-05', 2]])
+  expect(onchain.asked).toEqual([{ address: friend, by: 'main' }])
+})
+
+test('a wallet read to nothing but unsought tokens is read, with nothing to show', async () => {
+  const { db, load } = await owned()
+  const main: Address = `0x${'a1'.repeat(20)}`
+  const junk: Address = `0x${'c3'.repeat(20)}`
+  await db.write(
+    q.insertInto('account').values(account('main', 'vault', main)),
+    include('main', [1]),
+  )
+  await db.write(
+    ...land(
+      { accountId: 'main', chain: 1, state: 'listing', from: 0 },
+      { type: 'settle', through: 9, held: {} },
+      [
+        {
+          hash: `0x${'1'.padStart(64, '0')}`,
+          block: 1,
+          time: Date.parse('2026-04-05T12:00:00Z'),
+          signed: false,
+          hits: [{ peer: junk, assetId: `eip155:1/erc20:${junk}`, quantity: 500n, decimals: 0 }],
+        },
+      ],
+    ),
+  )
+  const { onchain } = await load()
+  expect(onchain).toEqual({ state: 'read', latest: [], days: new Map(), asked: [] })
+})
+
+test('a day is covered when every account has data, partly when some do, and not when none do', () => {
+  const bank = { name: 'Bank', unknown: [{ from: '2026-03-01' as Day, to: '2026-03-31' as Day }] }
+  const card = { name: 'Card', unknown: [{ from: '2026-03-15' as Day, to: '2026-03-31' as Day }] }
+  const wallet = { name: 'Wallet', unknown: [] }
+  const days: Day[] = ['2026-03-01', '2026-03-10', '2026-03-20']
+  expect(coverOn([bank, card], days)).toEqual([
+    { state: 'full' },
+    { state: 'part', missing: ['Bank'] },
+    { state: 'none' },
+  ])
+  expect(coverOn([bank, card, wallet], days).map(({ state }) => state)).toEqual([
+    'full',
+    'part',
+    'part',
+  ])
 })

@@ -140,8 +140,3 @@ export function totalsOf(movements: readonly Movement[], context: Valuation) {
   }
   return totals
 }
-
-export async function months(db: Db, movements: readonly Movement[]) {
-  const context = await valuation(db, movements)
-  return { currency: context.currency, totals: totalsOf(movements, context) }
-}

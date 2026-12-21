@@ -30,7 +30,12 @@ export function Plot<At>({ label, frame = 'fill', find, at, onAt, link, children
   useLayoutEffect(() => {
     const target = ref.current
     if (!target) return
-    const read = () => setBox({ width: target.clientWidth, height: target.clientHeight })
+    const read = () =>
+      setBox((box) =>
+        box.width === target.clientWidth && box.height === target.clientHeight
+          ? box
+          : { width: target.clientWidth, height: target.clientHeight },
+      )
     read()
     const observer = new ResizeObserver(read)
     observer.observe(target)
@@ -55,7 +60,7 @@ export function Plot<At>({ label, frame = 'fill', find, at, onAt, link, children
           aria-label={label}
           width={box.width}
           height={box.height}
-          className="overflow-visible motion-safe:animate-reveal"
+          className="overflow-visible"
         >
           {children(box)}
         </svg>

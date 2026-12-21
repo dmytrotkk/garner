@@ -4,7 +4,6 @@ import { latest, monthAt, period } from '../data/cashflow.ts'
 import { standing } from '../data/crawl.ts'
 import { ledger } from '../data/ledger.ts'
 import type { Position } from '../data/portfolio.ts'
-import { valuation } from '../data/spending.ts'
 import { Actions } from '../ui/actions.tsx'
 import { Button } from '../ui/button.tsx'
 import { Card } from '../ui/card.tsx'
@@ -18,12 +17,13 @@ import { asset } from '../ui/token.tsx'
 import { Cashflow } from './-cashflow.tsx'
 import { accountCommands, holdingCommands } from './-commands.tsx'
 import { root } from './-data.ts'
-import { Included, readable } from './-discovery.tsx'
+import { Included } from './-discovery.tsx'
 import { chain, placed } from './-holdings.tsx'
 import { faceOf } from './-institutions.tsx'
 import { code, Money, sum } from './-money.tsx'
 import { listed, Movements, recent, Spending } from './-movements.tsx'
 import { useNotices } from './-notices.tsx'
+import { readable } from './-onchain.tsx'
 
 export const Route = createFileRoute('/accounts/$accountId')({
   loader: async ({ context: { db }, params, parentMatchPromise }) => {
@@ -31,16 +31,22 @@ export const Route = createFileRoute('/accounts/$accountId')({
     const owner = loaderData?.institutions
       .flatMap((institution) => institution.accounts.map((account) => ({ institution, account })))
       .find(({ account }) => account.id === params.accountId)
-    if (!owner) throw notFound()
-    const [list, lines, { included, read }] = await Promise.all([
-      listed(db, { accountId: params.accountId }),
+    if (!loaderData || !owner) throw notFound()
+    const [lines, { included, read }] = await Promise.all([
       ledger(db, owner.institution.id),
       standing(db, params.accountId),
     ])
     const covered = lines.flatMap(({ accountId, assetId, coverage }) =>
       accountId === params.accountId && coverage.state === 'ledger' ? { assetId, ...coverage } : [],
     )
-    return { ...owner, ...list, covered, included, read, context: await valuation(db, list.rows) }
+    return {
+      ...owner,
+      ...listed(loaderData, { accountId: params.accountId }),
+      covered,
+      included,
+      read,
+      context: loaderData.context,
+    }
   },
   component: AccountPage,
 })

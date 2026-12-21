@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { parse, reading } from '../data/query.ts'
-import { months } from '../data/spending.ts'
+import { totalsOf } from '../data/spending.ts'
 import { Button } from '../ui/button.tsx'
 import { Page, Section } from '../ui/page.tsx'
 import { refine } from './-layer.ts'
@@ -12,12 +12,18 @@ export const Route = createFileRoute('/movements')({
     q: typeof q === 'string' || typeof q === 'number' ? String(q) : '',
   }),
   loaderDeps: ({ search: { q } }) => ({ q }),
-  loader: async ({ context: { db }, deps: { q }, parentMatchPromise }) => {
+  loader: async ({ deps: { q }, parentMatchPromise }) => {
     const { loaderData } = await parentMatchPromise
     if (!loaderData) throw notFound()
     const query = parse(q, today())
     const found = matching(loaderData, query)
-    return { title: reading(query), found, ...(await months(db, found.rows)) }
+    const { context } = loaderData
+    return {
+      title: reading(query),
+      found,
+      currency: context.currency,
+      totals: totalsOf(found.rows, context),
+    }
   },
   component: Results,
 })

@@ -9,7 +9,7 @@ import type { Entry } from './-board.ts'
 import { Money, useTell } from './-money.tsx'
 import { find, Shell, spanOf } from './-tile.tsx'
 
-type Piece = Station & { value: number }
+export type Piece = Station & { value: number }
 
 type Shop = Piece & { end: string }
 
@@ -18,10 +18,10 @@ type Categories = ReturnType<typeof useCategories>
 const sideOf = ({ kind, categoryId }: Entry) =>
   `${kind === 'received' ? 'in' : 'out'} ${categoryId}`
 
-const ranked = <Each extends Piece>(list: readonly Each[]) =>
+export const ranked = <Each extends Piece>(list: readonly Each[]) =>
   list.filter(({ value }) => value > 0).toSorted((a, b) => b.value - a.value)
 
-const fold = (
+export const fold = (
   list: readonly Piece[],
   room: number,
   key: string,
@@ -110,7 +110,7 @@ const ranges = [
 
 type Range = (typeof ranges)[number]['value']
 
-const clears = {
+export const clears = {
   small: { start: 88, end: 84, across: 32 },
   medium: { start: 96, end: 56, across: 144 },
   large: { start: 140, end: 60, across: 112 },

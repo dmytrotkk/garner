@@ -13,7 +13,7 @@ import {
   setRule,
 } from './categories.ts'
 import { createDb } from './db.ts'
-import { assign, movements, partyOf } from './ledger.ts'
+import { assign, movements, partyOf, scoped } from './ledger.ts'
 import { type Kind, migrations, q } from './schema.ts'
 
 const euro = 'fiat:EUR' as const
@@ -145,11 +145,11 @@ test('choose, setRule and setNote write user state that the movements read', asy
   )
   await choose(db, a1, eating)
   await choose(db, { accountId: 'b', ref: 'r333' }, eating)
-  expect(pending(await movements(db, { all: true })).alike.get('pingo doce')).toBe(1)
+  expect(pending(await movements(db)).alike.get('pingo doce')).toBe(1)
   await setRule(db, 'pingo doce', groceries, a1)
   await setNote(db, a1, '  weekly shop ')
 
-  const rows = await movements(db, { accountId: 'a' })
+  const rows = scoped(await movements(db), { accountId: 'a' })
   const ruled = {
     state: 'ruled',
     party: 'pingo doce',
@@ -163,7 +163,7 @@ test('choose, setRule and setNote write user state that the movements read', asy
     ['r22', null, ruled],
     ['r1', 'weekly shop', ruled],
   ])
-  expect((await movements(db, { accountId: 'b' }))[0]).toMatchObject({
+  expect(scoped(await movements(db), { accountId: 'b' })[0]).toMatchObject({
     assignment: { state: 'chosen', categoryId: eating },
   })
 
@@ -200,7 +200,7 @@ test('categories are created, edited and removed with checked input, and forget 
 
   await setRule(db, 'pingo doce', pets.id)
   await choose(db, { accountId: 'b', ref: 'r333' }, groceries)
-  const { categories: kinds, rules } = await overview(db)
+  const { categories: kinds, rules } = await overview(db, await movements(db))
   expect(kinds.find(({ id }) => id === pets.id)).toMatchObject({ movements: 2, rules: 1 })
   expect(kinds.find(({ id }) => id === groceries)).toMatchObject({ movements: 1, rules: 0 })
   expect(rules).toEqual([
@@ -209,7 +209,7 @@ test('categories are created, edited and removed with checked input, and forget 
 
   await expect(forget(db, 'nothing')).rejects.toThrow('Unknown rule.')
   await removeCategory(db, pets.id)
-  expect((await overview(db)).rules).toEqual([])
+  expect((await overview(db, await movements(db))).rules).toEqual([])
   await setRule(db, 'pingo doce', groceries)
   await forget(db, 'pingo doce')
   expect(await db.read(q.selectFrom('rule').selectAll())).toEqual([])

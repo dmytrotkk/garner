@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { date, dayMs, percent } from '../core/format.ts'
 import type { Currency } from '../data/settings.ts'
 import { sumAt } from '../ui/charts/layer.ts'
-import { Trend } from '../ui/charts/trend.tsx'
+import { type Coverage, Trend } from '../ui/charts/trend.tsx'
 import { Segmented } from '../ui/segmented.tsx'
 import { type Size, StatCard } from '../ui/stat-card.tsx'
 import { Keys, type Named } from './-keys.tsx'
@@ -20,8 +20,11 @@ type Range = (typeof ranges)[number]['value']
 
 const tones = { positive: 'text-positive', negative: 'text-negative', dim: 'text-dim' }
 
+export const toneOf = (value: number) =>
+  value > 0.005 ? 'positive' : value < -0.005 ? 'negative' : 'dim'
+
 export function Change({ value }: { value: number }) {
-  const tone = value > 0.005 ? 'positive' : value < -0.005 ? 'negative' : 'dim'
+  const tone = toneOf(value)
   return (
     <span className={tones[tone]}>
       {tone === 'positive' && '+'}
@@ -30,12 +33,17 @@ export function Change({ value }: { value: number }) {
   )
 }
 
+export type Cover =
+  | { state: Exclude<Coverage, 'part'> }
+  | { state: 'part'; missing: readonly string[] }
+
 type Props = {
   title: string
   times: readonly number[]
   layers: readonly Named[]
   usual?: readonly number[]
   ahead?: readonly number[]
+  cover?: readonly Cover[]
   currency?: Currency
   price?: boolean
   ranged?: boolean
@@ -47,7 +55,7 @@ type Props = {
 }
 
 export function TrendCard({ times, layers, currency = 'USD', price, ...props }: Props) {
-  const { title, usual, ahead, ranged, size, link, opens, caption, action } = props
+  const { title, usual, ahead, cover, ranged, size, link, opens, caption, action } = props
   const scale = useScale(currency)
   const [chosen, choose] = useState<Range>(price ? '91' : '365')
   const [at, setAt] = useState<number | null>(null)
@@ -70,6 +78,7 @@ export function TrendCard({ times, layers, currency = 'USD', price, ...props }: 
   const drawn = days.length > 1
   const start = date(days[0] ?? 0)
   const pointed = at === null ? null : (days[at] ?? null)
+  const gap = at === null ? undefined : cover?.[from + at]
   const pick = (next: Range) => {
     choose(next)
     setAt(null)
@@ -94,7 +103,11 @@ export function TrendCard({ times, layers, currency = 'USD', price, ...props }: 
         (caption ? (
           caption(pointed)
         ) : pointed !== null ? (
-          date(pointed)
+          gap?.state === 'part' ? (
+            `${date(pointed)}, missing ${gap.missing[0]}${gap.missing.length > 1 ? ` and ${gap.missing.length - 1} more` : ''}`
+          ) : (
+            date(pointed)
+          )
         ) : price ? (
           <>
             <Change value={value / sumAt(shown, 0) - 1} /> since {start}
@@ -122,6 +135,7 @@ export function TrendCard({ times, layers, currency = 'USD', price, ...props }: 
             layers={shown}
             usual={usual}
             ahead={ahead}
+            cover={cover?.slice(from).map(({ state }) => state)}
             base={price ? 'low' : 'zero'}
             scale={scale}
             at={at}
@@ -132,7 +146,12 @@ export function TrendCard({ times, layers, currency = 'USD', price, ...props }: 
       }
     >
       {drawn && size !== 'small' && size !== 'medium' && (
-        <Keys layers={shown} index={index} currency={currency} total={value} />
+        <Keys
+          layers={shown.filter(({ values }) => values.some((each) => each !== 0))}
+          index={index}
+          currency={currency}
+          total={value}
+        />
       )}
     </StatCard>
   )

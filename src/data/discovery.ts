@@ -224,7 +224,7 @@ export async function overview(db: Db, registry = known) {
 const state = store<Job>({ state: 'idle', last: null })
 const send = (event: Event) => state.set(next(state.get(), event))
 
-export const useJob = state.use
+export const useJob = state.useValue
 
 export const job = state.get
 

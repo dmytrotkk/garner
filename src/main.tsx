@@ -40,6 +40,7 @@ const router = createRouter({
     handoff: host.handoff,
   },
   pathParamsAllowedCharacters: [':'],
+  defaultStaleTime: Infinity,
   defaultErrorComponent: RouteFailure,
   defaultNotFoundComponent: NotFound,
 })
