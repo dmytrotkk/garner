@@ -21,7 +21,7 @@ import type { AccountView, InstitutionView, Position } from '../data/portfolio.t
 import type { ManualAccount } from '../data/schema.ts'
 import { currencies } from '../data/settings.ts'
 import type { UserWord } from '../data/streams.ts'
-import { payable } from '../data/subscriptions.ts'
+import { otherType, payable } from '../data/subscriptions.ts'
 import type { LegKey } from '../data/transfers.ts'
 import type { Action, Command } from '../ui/command.ts'
 import { type SymbolName, symbols } from '../ui/symbols.ts'
@@ -195,18 +195,28 @@ export const movementCommands = (row: Movement) => {
 }
 
 export const subscriptionCommands = (
-  { key, row: { accountId, ref }, party: { name }, subscription }: Line,
+  line: Line,
   answer: (word: UserWord) => Promise<void>,
+  move: () => Promise<void>,
 ) => {
+  const { key, row, party, subscription, type, group } = line
+  const { accountId, ref } = row
+  const { name } = party
   const { period, dated, life, cancelledOn } = subscription
   const action = scoped({ id: key, name }, 'Actions')
   const prompt = { movement: { accountId, ref }, title: name, period }
   const confirm = () => answer({ source: 'user', billed: period, cancelledOn: null })
   return [
+    action('rename', 'Rename', 'pencil', { kind: 'rename-plan', line }),
+    ...(group === type
+      ? [action('move', `Move to ${otherType(line)}s`, 'arrow.left.arrow.right', move)]
+      : []),
     ...(life.state === 'once' ? [action('recurring', 'Recurring', 'repeat', confirm)] : []),
     ...(dated
       ? []
-      : [action('period', 'Change period', 'pencil', { kind: 'period', ...prompt, cancelledOn })]),
+      : [
+          action('period', 'Change period', 'calendar', { kind: 'period', ...prompt, cancelledOn }),
+        ]),
     ...(life.state === 'running' || life.state === 'late'
       ? [
           action('cancelled', 'Cancelled', 'calendar.badge.minus', {

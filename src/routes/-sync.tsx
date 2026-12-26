@@ -13,12 +13,13 @@ export function SyncCard({ sync, onRetry }: Props) {
   return (
     <div className="transition delay-300 starting:opacity-0">
       <SidebarCard
-        hue="blue"
-        mark={
-          <span className={failed ? '' : 'motion-safe:animate-spin'}>
-            <Icon icon={RotateCw} />
-          </span>
-        }
+        face={{
+          mark: (
+            <span className={failed ? '' : 'motion-safe:animate-spin'}>
+              <Icon icon={RotateCw} />
+            </span>
+          ),
+        }}
         title={failed ? failure : 'Syncing…'}
         caption={failed ? sync.error : 'Balances and prices'}
         failed={failed}

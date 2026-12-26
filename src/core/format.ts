@@ -9,7 +9,11 @@ const styles = {
 
 const formatters = new Map<string, Intl.NumberFormat>()
 const counts = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 })
-const shares = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 })
+const shares = new Intl.NumberFormat('en-US', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+  signDisplay: 'negative',
+})
 
 const days = new Intl.DateTimeFormat('en-US', {
   month: 'short',

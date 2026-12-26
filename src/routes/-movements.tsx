@@ -44,7 +44,7 @@ export const linked = (row: Movement) =>
 
 export const kinds = { trade: 'Exchange', fee: 'Fee', income: 'Income', transfer: 'Transfer' }
 
-export const lastMonths = () =>
+const lastMonths = () =>
   trailing(dayOf(Date.now()), 12).map((key) => ({ key, label: monthShort(startOf(key)) }))
 
 export const tileOf = (
@@ -133,16 +133,16 @@ export function Summary({ label, total, rows, currency }: SummaryProps) {
   )
 }
 
-type SpendingProps = Pick<Listing, 'totals' | 'currency'> & { fit?: boolean }
+type SpendingProps = Pick<Listing, 'totals' | 'currency'>
 
-export function Spending({ totals, currency, fit = false }: SpendingProps) {
+export function Spending({ totals, currency }: SpendingProps) {
   const { byCategory } = root.useLoaderData()
   return (
     <Card title="Spending by month">
       <BlendChart
         columns={monthly(byCategory, totals)}
         format={(amount) => <Money value={{ amount, currency }} />}
-        fit={fit}
+        fit
       />
     </Card>
   )

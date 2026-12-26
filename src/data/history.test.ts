@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { account, coin, held, institution, migrated, moved } from '../../host/fresh.ts'
-import { closes, history } from './history.ts'
+import { closes, history, worths } from './history.ts'
 import { portfolio } from './portfolio.ts'
 import { type CanonicalId, type Day, q } from './schema.ts'
 import { setSetting } from './settings.ts'
@@ -75,16 +75,18 @@ test('an institution starts at its own first balance', async () => {
   expect(days(points)).toEqual(['2026-09-21', '2026-09-22', '2026-09-23'])
 })
 
-test('the cash scope values the currency lines alone', async () => {
+test('net worth keeps the currency lines apart from the coins', async () => {
   const db = await open()
   await db.write(
     q.insertInto('entry').values(moved('a2', euro.id, '2026-09-22', '100000000000000000000')),
     q.insertInto('price').values({ assetId: euro.id, day: '2026-09-22', usd: 1.25 }),
   )
-  const { points } = await history(db, { cash: true }, now)
+  const { points } = await worths(db, now)
   expect(points).toEqual([
-    { day: '2026-09-22', value: 125 },
-    { day: '2026-09-23', value: 125 },
+    { day: '2026-09-20', crypto: 4000, cash: 0 },
+    { day: '2026-09-21', crypto: 4000, cash: 0 },
+    { day: '2026-09-22', crypto: 2600, cash: 125 },
+    { day: '2026-09-23', crypto: 2500, cash: 125 },
   ])
 })
 

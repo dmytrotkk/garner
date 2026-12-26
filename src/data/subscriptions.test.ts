@@ -10,7 +10,10 @@ import type { Period, UserWord } from './streams.ts'
 import {
   idOf,
   type Kept,
+  labels,
+  movePlan,
   plans,
+  renamePlan,
   say,
   subscriptions,
   suggest,
@@ -705,20 +708,19 @@ test('suggest writes the AI word on a plan or a charge, never on the user', asyn
 })
 
 test('a lone charge the AI answers becomes a plan that takes its cancel day, ends after its period passed and takes a new answer', async () => {
-  const { db, context, pending } = await open(
+  const { db, list, pending } = await shelf(
     paid('2026-02-01', '-12.99', 'Stream membership'),
     paid('2026-06-30', '-3', 'Shop'),
   )
   const id = await idOf(of('card', '2026-02-01', 'Stream membership'))
   expect((await pending()).memos).toEqual(['Stream membership'])
   const grouped = async () =>
-    plans(
-      await movements(db),
-      await words(db),
-      await context(),
-      await merchants(db),
-      Date.parse('2026-07-01'),
-    ).map(({ group, subscription: { period, by, life } }) => [group, period, by, life.state])
+    (await list()).map(({ group, subscription: { period, by, life } }) => [
+      group,
+      period,
+      by,
+      life.state,
+    ])
   expect(await suggest(db, [{ id, billed: 'month', cancelledOn: '2026-03-01' }])).toEqual({
     saved: 1,
     skipped: [],
@@ -840,4 +842,149 @@ test('kept streams match a fresh reading after every change, and only a changed 
   expect((await read()).get(JSON.stringify({ merchantId: merchant.id }))).toBe(before.get(gym))
   subscriptions([], await words(db), await context(), now, kept)
   expect(kept.size).toBe(0)
+})
+
+async function shelf(...rows: Schema['entry'][]) {
+  const opened = await open(...rows)
+  const { db, context } = opened
+  const list = async () =>
+    plans(
+      await movements(db),
+      await words(db),
+      await labels(db),
+      await context(),
+      await merchants(db),
+      Date.parse('2026-07-01'),
+    )
+  const plan = async (at = 0) => {
+    const found = (await list())[at]
+    if (!found) throw new Error('a plan')
+    return found
+  }
+  const brief = async () => (await list()).map(({ name, type, group }) => [name, type, group])
+  const stored = () => db.read(q.selectFrom('label').select(['ref', 'name', 'type']).orderBy('ref'))
+  return { ...opened, list, plan, brief, stored }
+}
+
+test('a name and a type stay with their plan through new charges, a cancel and a dismissal taken back', async () => {
+  const { db, plan, brief, stored, ai } = await shelf(...days.map((day) => paid(day)))
+  await renamePlan(db, await plan(), '  Night radio ')
+  await movePlan(db, await plan())
+  const label = { name: 'Night radio', type: 'bill' as const }
+  expect(await stored()).toEqual(days.map((day) => ({ ref: `${day} Radio`, ...label })))
+  await db.write(
+    q.insertInto('entry').values([paid('2026-05-12', '-11.99'), paid('2026-06-12', '-11.99')]),
+  )
+  const named = [['Night radio', 'bill', 'bill']]
+  expect(await brief()).toEqual(named)
+  const key = of('card', '2026-06-12')
+  await say(db, await movements(db), key, monthly('month', '2026-06-20'))
+  expect(await brief()).toEqual([['Night radio', 'bill', 'ended']])
+  await say(db, await movements(db), key, monthly())
+  const said = await say(db, await movements(db), key, once)
+  expect(await brief()).toEqual([])
+  await undo(db, said)
+  expect(await brief()).toEqual(named)
+  await say(db, await movements(db), key, null)
+  await ai(key, 'once')
+  await clearAi(db)
+  expect(await brief()).toEqual(named)
+  await renamePlan(db, await plan(), 'Late radio')
+  expect(await stored()).toEqual(
+    [...days, '2026-05-12', '2026-06-12'].map((day) => ({
+      ref: `${day} Radio`,
+      ...label,
+      name: 'Late radio',
+    })),
+  )
+})
+
+test('an empty name brings the payee back and moving back leaves the type to the guess', async () => {
+  const { db, plan, brief, stored } = await shelf(...days.map((day) => paid(day)))
+  await movePlan(db, await plan())
+  await renamePlan(db, await plan(), 'Night radio')
+  await movePlan(db, await plan())
+  expect(await stored()).toEqual(
+    days.map((day) => ({ ref: `${day} Radio`, name: 'Night radio', type: null })),
+  )
+  await renamePlan(db, await plan(), ' ')
+  expect(await stored()).toEqual([])
+  await identify(db, 'radio', null)
+  expect(await brief()).toEqual([[null, 'bill', 'bill']])
+  await movePlan(db, await plan())
+  const { id } = await createMerchant(db, { name: 'Radio One', kind: 'streaming' })
+  await identify(db, 'radio', id)
+  expect(await brief()).toEqual([[null, 'subscription', 'subscription']])
+  await movePlan(db, await plan())
+  expect(await brief()).toEqual([[null, 'bill', 'bill']])
+  expect(await stored()).toEqual(
+    days.map((day) => ({ ref: `${day} Radio`, name: null, type: 'bill' })),
+  )
+})
+
+test('a label outlives a period that leaves its charges out and a charge that leaves its plan', async () => {
+  const named = [['Night radio', 'bill', 'bill']]
+  const asked = await shelf(paid('2026-04-12'))
+  await asked.ai(of('card', '2026-04-12'), 'month')
+  await renamePlan(asked.db, await asked.plan(), 'Night radio')
+  await movePlan(asked.db, await asked.plan())
+  await asked.db.write(q.insertInto('entry').values(paid('2026-05-12')))
+  const id = await idOf(of('card', '2026-05-12'))
+  expect(await suggest(asked.db, [{ id, billed: 'year' }], Date.parse('2026-07-01'))).toEqual({
+    saved: 1,
+    skipped: [],
+  })
+  expect((await asked.plan()).subscription.charges).toHaveLength(1)
+  expect(await asked.brief()).toEqual(named)
+
+  const told = await shelf(paid('2026-04-12'))
+  const last = of('card', '2026-05-12')
+  await say(told.db, await movements(told.db), of('card', '2026-04-12'), monthly())
+  await renamePlan(told.db, await told.plan(), 'Night radio')
+  await movePlan(told.db, await told.plan())
+  await told.db.write(q.insertInto('entry').values(paid('2026-05-12')))
+  await say(told.db, await movements(told.db), last, monthly('quarter'))
+  expect((await told.plan()).subscription.charges).toHaveLength(1)
+  expect(await told.brief()).toEqual(named)
+
+  const early = await shelf(...days.map((day) => paid(day)), paid('2026-05-10', '-12.99'))
+  await renamePlan(early.db, await early.plan(), 'Night radio')
+  await movePlan(early.db, await early.plan())
+  await early.db.write(q.insertInto('entry').values([paid('2026-05-12'), paid('2026-06-12')]))
+  const { charges } = (await early.plan()).subscription
+  expect(charges.map(({ ref }) => ref)).not.toContain('2026-05-10 Radio')
+  expect(await early.brief()).toEqual(named)
+})
+
+test('two plans of one payee are named apart, and once they are one its newest name counts until it is cleared', async () => {
+  const other = ['2026-01-25', '2026-02-25', '2026-03-25', '2026-04-25'] as const
+  const { db, plan, brief, stored } = await shelf(
+    ...days.map((day) => paid(day)),
+    ...other.map((day) => paid(day, '-3')),
+  )
+  await renamePlan(db, await plan(0), 'Archive')
+  expect(await brief()).toEqual([
+    ['Archive', 'subscription', 'subscription'],
+    [null, 'subscription', 'subscription'],
+  ])
+  await db.write(
+    q.deleteFrom('entry').where(
+      'ref',
+      'in',
+      other.map((day) => of('card', day).ref),
+    ),
+    q.insertInto('label').values([
+      { ...of('card', '2026-01-12'), name: 'First', type: 'bill' },
+      { ...of('card', '2026-03-12'), name: 'Second', type: null },
+    ]),
+  )
+  expect(await brief()).toEqual([['Second', 'bill', 'bill']])
+  await renamePlan(db, await plan(), '')
+  expect(await brief()).toEqual([[null, 'bill', 'bill']])
+  expect(await stored()).toEqual(
+    [
+      ...days.map((day) => ({ ref: `${day} Radio`, name: null, type: 'bill' as const })),
+      ...other.map((day) => ({ ref: `${day} Radio`, name: 'Archive', type: null })),
+    ].toSorted((a, b) => a.ref.localeCompare(b.ref)),
+  )
 })

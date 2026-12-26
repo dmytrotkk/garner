@@ -106,7 +106,7 @@ function AccountPage() {
             />
           </div>
           <div className="grid min-w-0 flex-1">
-            <Spending {...listing} fit />
+            <Spending {...listing} />
           </div>
         </div>
       ) : (

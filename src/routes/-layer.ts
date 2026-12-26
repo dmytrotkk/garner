@@ -37,6 +37,7 @@ export type Prompt =
       cancelledOn: Day | null
     }
   | { kind: 'cancelled'; movement: MovementKey; title: string; period: Period }
+  | { kind: 'rename-plan'; line: Line }
   | { kind: 'check-subscriptions'; lines: readonly Line[] }
   | { kind: 'note'; movement: MovementKey; title: string; note: string | null }
   | { kind: 'add-category' }

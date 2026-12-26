@@ -61,16 +61,17 @@ export function carry(rows: readonly Price[]) {
   }
 }
 
-type Scope = { institutionId?: string | undefined; cash?: boolean }
+type Scope = { institutionId?: string | undefined }
 
 export type Point = { day: Day; crypto: number; cash: number }
 
-async function priced(db: Db, { institutionId, cash }: Scope) {
-  const [{ lines, rows: all }, { currency }] = await Promise.all([
+export const totalAt = ({ crypto, cash }: Point) => crypto + cash
+
+async function priced(db: Db, { institutionId }: Scope) {
+  const [{ lines, rows }, { currency }] = await Promise.all([
     closings(db, institutionId),
     settings(db).then((stored) => display(db, stored.currency)),
   ])
-  const rows = cash ? all.filter(({ canonical }) => canonical.startsWith('fiat:')) : all
   const canonicals = rows.map(({ canonical }) => canonical)
   const list = await db.read(prices([`fiat:${currency}`, ...canonicals]))
   return { lines, rows, currency, list }
@@ -117,10 +118,15 @@ function byCoinOf({ rows, currency, list }: Priced, now: number) {
 
 export async function worths(db: Db, now = Date.now()) {
   const found = await priced(db, {})
+  const today = dayOf(now)
   const each = Map.groupBy(found.rows, ({ accountId }) => accountId)
   return {
     points: pointsOf(found, now),
-    unknown: unknownOf(found.lines, dayOf(now)),
+    unknown: unknownOf(found.lines, today),
+    unknownCash: unknownOf(
+      found.lines.filter(({ assetId }) => assetId.startsWith('fiat:')),
+      today,
+    ),
     byAccount: new Map([...each].map(([id, rows]) => [id, pointsOf({ ...found, rows }, now)])),
     byCoin: byCoinOf(found, now),
   }
@@ -130,7 +136,7 @@ export async function history(db: Db, scope: Scope, now = Date.now()) {
   const found = await priced(db, scope)
   return {
     currency: found.currency,
-    points: pointsOf(found, now).map(({ day, crypto, cash }) => ({ day, value: crypto + cash })),
+    points: pointsOf(found, now).map((point) => ({ day: point.day, value: totalAt(point) })),
   }
 }
 

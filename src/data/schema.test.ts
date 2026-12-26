@@ -64,6 +64,10 @@ const word = (row: Partial<Schema['billing']> = {}) =>
     source: 'user',
     ...row,
   })
+const label = (row: Partial<Schema['label']> = {}) =>
+  q
+    .insertInto('label')
+    .values({ accountId: manual.id, ref: 'row:1', name: 'Photo storage', type: 'bill', ...row })
 const kept = (row: Partial<Schema['import']> = {}) =>
   q.insertInto('import').values({
     id: 'i1',
@@ -97,12 +101,13 @@ async function open() {
   return db
 }
 
-test('deleting an account deletes its balances, its entries, its words and the decisions that name it', async () => {
+test('deleting an account deletes its balances, its entries, its words, its labels and the decisions that name it', async () => {
   const db = await open()
   await db.write(
     balance('1'),
     entry({ accountId: evm.id }),
     word({ accountId: evm.id }),
+    label({ accountId: evm.id }),
     decision(evm.id),
   )
   await db.write(q.deleteFrom('account').where('id', '=', evm.id))
@@ -110,6 +115,7 @@ test('deleting an account deletes its balances, its entries, its words and the d
   expect(await db.read(q.selectFrom('entry').selectAll())).toEqual([])
   expect(await db.read(q.selectFrom('decision').selectAll())).toEqual([])
   expect(await db.read(q.selectFrom('billing').selectAll())).toEqual([])
+  expect(await db.read(q.selectFrom('label').selectAll())).toEqual([])
 })
 
 test('accepts an overdrawn fiat balance, legs of every kind, an import and both decisions, and never the same leg twice', async () => {
@@ -180,6 +186,12 @@ test.each([
   ['word from an unknown source', word({ source: 'bot' as never })],
   ['cancel on an impossible day', word({ cancelledOn: '2026-02-30' })],
   ['cancel of a one-off', word({ billed: 'once', cancelledOn: '2026-02-28' })],
+  ['label without a ref', label({ ref: '' })],
+  ['label of an unknown account', label({ accountId: 'a9' })],
+  ['label that says nothing', label({ name: null, type: null })],
+  ['label with an empty name', label({ name: '' })],
+  ['label with an untrimmed name', label({ name: ' Photos' })],
+  ['label of an unknown type', label({ type: 'loan' as never })],
   ['import without a name', kept({ name: '' })],
   ['import without content', kept({ raw: '' })],
   ['tickers that are not an object', kept({ tickers: '[]' })],
@@ -405,4 +417,21 @@ test('migration 19 keeps every word with a period, drops the AI words without on
   expect(await words()).toEqual(before.slice(0, 3))
   await db.write(word({ ref: 'row:5', billed: 'year', cancelledOn: '2026-03-01', source: 'ai' }))
   expect(await words()).toHaveLength(4)
+})
+
+test('migration 20 adds labels, a name or a type alone being enough', async () => {
+  const db = createDb(fresh())
+  await db.migrate(migrations.slice(0, 20))
+  await db.write(
+    q.insertInto('institution').values(institution('w1', 'main')),
+    account(manual),
+    word(),
+  )
+  await db.migrate(migrations)
+  await db.write(label({ type: null }), label({ ref: 'row:2', name: null }))
+  expect(await db.read(q.selectFrom('billing').selectAll())).toHaveLength(1)
+  expect(await db.read(q.selectFrom('label').select(['ref', 'name', 'type']))).toEqual([
+    { ref: 'row:1', name: 'Photo storage', type: null },
+    { ref: 'row:2', name: null, type: 'bill' },
+  ])
 })

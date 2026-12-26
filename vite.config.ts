@@ -11,7 +11,7 @@ export default defineConfig({
   envPrefix: 'TAURI_ENV_',
   server: {
     cors: false,
-    fs: { allow: ['index.html', 'src', 'cards', 'paper', 'node_modules'] },
+    fs: { allow: ['index.html', 'src', 'brand', 'cards', 'paper', 'node_modules'] },
     watch: { ignored: ['**/src-tauri/**'] },
   },
   plugins: [

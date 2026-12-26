@@ -1,6 +1,6 @@
 import type { LinkProps } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { date, monthShort } from '../core/format.ts'
+import { date, dayMs, monthShort } from '../core/format.ts'
 import { named } from '../data/query.ts'
 import { type Day, dayOf, monthOf } from '../data/schema.ts'
 import { type Size, StatCard, type StatCardProps } from '../ui/stat-card.tsx'
@@ -12,8 +12,13 @@ const spans: Record<Size, string> = {
   wide: 'col-span-full row-span-2',
 }
 
+export const year = 12
+
 export const timeOf = (day: Day) => Date.parse(day)
 export const startOf = (month: string) => Date.parse(`${month}-01`)
+
+export const daysFrom = (start: number, count: number) =>
+  Array.from({ length: count }, (_, index) => dayOf(start + index * dayMs))
 
 export const trailing = (day: Day, count: number) =>
   Array.from({ length: count }, (_, index) =>

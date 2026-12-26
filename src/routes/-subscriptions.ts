@@ -4,10 +4,13 @@ import { type Period, periods, reachOf } from '../data/streams.ts'
 import { type Kept, latest, type Plan, plans, type Subscription } from '../data/subscriptions.ts'
 import { daysOf } from '../data/transfers.ts'
 import type { Route } from './__root.tsx'
-import { type Party, parties } from './-parties.ts'
+import { type Party, type PartyOf, parties } from './-parties.ts'
 import { monthsIn } from './-tile.tsx'
 
-type Data = Pick<(typeof Route)['types']['loaderData'], 'rows' | 'words' | 'context' | 'merchants'>
+type Data = Pick<
+  (typeof Route)['types']['loaderData'],
+  'rows' | 'words' | 'labels' | 'context' | 'merchants'
+>
 
 export const periodLabels: Readonly<Record<Period, string>> = {
   week: 'Weekly',
@@ -34,24 +37,25 @@ export const byAi = ({
         ? 'Found by AI'
         : null
 
-export type Line = Plan & { party: Party }
+export type Line = Plan & { party: Party; paidTo: string }
 
-type Groups = Record<'subscriptions' | 'bills' | 'ended' | 'once', readonly Line[]>
+export type Groups = Record<'subscriptions' | 'bills' | 'ended' | 'once', readonly Line[]>
 
-type Grouping = { day: Day; groups: Groups; partyOf: ReturnType<typeof parties> }
+type Grouping = { day: Day; groups: Groups; partyOf: PartyOf }
 
 const groupings = new WeakMap<Data['rows'], Grouping>()
 const kept: Kept = new Map()
 
-export function grouping({ rows, words, context, merchants }: Data, now: number): Grouping {
+export function grouping(data: Data, now: number): Grouping {
+  const { rows, words, labels, context, merchants } = data
   const day = dayOf(now)
   const known = groupings.get(rows)
   if (known?.day === day) return known
   const partyOf = parties(merchants)
-  const lines = plans(rows, words, context, merchants, now, kept).map((plan) => ({
-    ...plan,
-    party: partyOf(plan.row),
-  }))
+  const lines = plans(rows, words, labels, context, merchants, now, kept).map((plan) => {
+    const party = partyOf(plan.row)
+    return { ...plan, party: { ...party, name: plan.name ?? party.name }, paidTo: party.name }
+  })
   const {
     subscription = [],
     bill = [],
@@ -120,7 +124,7 @@ export const estimated = (
 ) =>
   estimateOf(
     [...subscriptions, ...ended]
-      .filter(({ bill }) => !bill)
+      .filter(({ type }) => type === 'subscription')
       .flatMap(({ subscription }) => spansOf(subscription)),
     today,
   )

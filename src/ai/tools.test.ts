@@ -150,7 +150,7 @@ test('settings round-trip, sync with nothing to sync reports null', async () => 
   await expect(call(ctx, 'nothing', {})).rejects.toThrow('Unknown tool nothing.')
 })
 
-test('of the read tools only subscriptions returns bank text, as party words: none returns a memo, a note, a file name, a label or a ref', async () => {
+test('of the read tools only subscriptions returns bank text, as party words: none returns a memo, a note, a file name, a statement label or a ref', async () => {
   const { db, ctx, institutionId } = await open()
   const everyday = await createManualAccount(db, institutionId, 'Everyday')
   let balance = 1000
@@ -184,6 +184,7 @@ test('of the read tools only subscriptions returns bank text, as party words: no
   ).toEqual(['portfolio', 'asset', 'history', 'settings', 'subscriptions'])
   expect(tools.find(({ name }) => name === 'subscriptions')?.shares).toEqual([
     'names',
+    'nicknames',
     'bank text',
     'amounts',
     'dates',
@@ -232,6 +233,7 @@ test('subscriptions finds a charge by name, and what suggest_subscriptions answe
     plans: [
       {
         name: 'radio one',
+        nickname: null,
         kind: null,
         category: null,
         account: 'Card',
@@ -254,6 +256,15 @@ test('subscriptions finds a charge by name, and what suggest_subscriptions answe
   expect(found).toMatchObject({
     unsettled: [{ name: 'cloudbox', day: '2026-09-01', amount: '49 EUR' }],
     next: "Check 1 plan and 1 unsettled charge against the user's mail if you can read it, else what you know of each service, then save what is missing or wrong with suggest_subscriptions without asking the user first.",
+  })
+  const { ref } = moved(account.id, 'fiat:EUR', '2026-09-12', '-9990000000000000000')
+  await db.write(
+    q
+      .insertInto('label')
+      .values({ accountId: account.id, ref, name: `Kitchen radio ${address}`, type: 'bill' }),
+  )
+  expect(await call(ctx, 'subscriptions', {})).toMatchObject({
+    plans: [{ name: 'radio one', nickname: 'Kitchen radio addr_1', group: 'bill' }],
   })
   const ids = (output: unknown) =>
     output as { plans: { id: string }[]; unsettled: { id: string }[] }

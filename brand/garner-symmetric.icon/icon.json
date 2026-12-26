@@ -1,0 +1,135 @@
+{
+  "features": [
+    "refractivity",
+    "specular-location"
+  ],
+  "fill": {
+    "solid": "display-p3:1.00000,1.00000,1.00000,1.00000"
+  },
+  "groups": [
+    {
+      "blur-material": 0.07,
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.32000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.18000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.50000"
+              }
+            }
+          ],
+          "image-name": "pill.svg",
+          "name": "pill"
+        }
+      ],
+      "name": "pill",
+      "refractivity": {
+        "depth": 0.477890625,
+        "enabled": true,
+        "strength": 0.708828125
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.7
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 1
+      }
+    },
+    {
+      "blend-mode": "hard-light",
+      "blur-material": null,
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.02000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.02000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.02000"
+              }
+            }
+          ],
+          "hidden": false,
+          "image-name": "sheet.svg",
+          "name": "sheet"
+        }
+      ],
+      "name": "sheet",
+      "refractivity": {
+        "depth": 0.6233984375,
+        "enabled": true,
+        "strength": 0.0935546875
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.6
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.9
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "flow.svg",
+          "name": "flow",
+          "position": {
+            "scale": 1.65,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "name": "flow",
+      "refractivity": {
+        "depth": 0.2,
+        "enabled": true,
+        "strength": 0.25
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": "inside",
+      "translucency": {
+        "enabled": true,
+        "value": 0.1
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": [
+      "watchOS"
+    ],
+    "squares": "shared"
+  }
+}

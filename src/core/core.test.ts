@@ -46,6 +46,7 @@ test('formatting', () => {
   expect(quantity(4.315097)).toBe('4.3151')
   expect(quantity(10000000000)).toBe('10,000,000,000')
   expect(percent(0.4236)).toBe('42.4%')
+  expect(percent(-0.0001)).toBe('0%')
   expect(date(Date.UTC(2026, 8, 20, 12))).toBe('Sep 20, 2026')
   expect(title('Add account')).toBe('Add Account')
   expect(title('Not a transfer')).toBe('Not a Transfer')

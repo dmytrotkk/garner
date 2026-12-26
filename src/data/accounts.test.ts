@@ -186,7 +186,7 @@ test('a manual holding reads back exactly as typed', async () => {
   }
 })
 
-test('a manual account holds dollars and euros beside coins, and is no cash account once they are removed', async () => {
+test('a manual account holds dollars and euros beside coins, and no cash once they are removed', async () => {
   const { db, institution } = await open()
   const exchange = await createManualAccount(db, institution.id, 'Exchange', 3_000)
   const view = async () => {
@@ -206,8 +206,8 @@ test('a manual account holds dollars and euros beside coins, and is no cash acco
       { assetId: 'fiat:EUR', day: '2026-09-25', usd: 1.25 },
     ]),
   )
-  expect(await view()).toMatchObject({ crypto: 100_000, fiat: 375.5, cash: true })
+  expect(await view()).toMatchObject({ crypto: 100_000, fiat: 375.5 })
   await setHolding(db, exchange.id, 'fiat:USD', '0')
   await setHolding(db, exchange.id, 'fiat:EUR', '0')
-  expect(await view()).toMatchObject({ crypto: 100_000, fiat: 0, cash: false })
+  expect(await view()).toMatchObject({ crypto: 100_000, fiat: 0 })
 })

@@ -2,7 +2,7 @@ import { Link, type LinkProps } from '@tanstack/react-router'
 import { percent } from '../../core/format.ts'
 import { Glyph } from '../glyph.tsx'
 import type { Hue } from '../hues.ts'
-import { ink, sumOf, tint } from './layer.ts'
+import { ink, over, sumOf, tint, tone } from './layer.ts'
 import { type Box, Plot } from './plot.tsx'
 
 export type Block = {
@@ -11,7 +11,8 @@ export type Block = {
   hue: Hue
   value: number
   link: LinkProps
-  glyph?: Glyph
+  glyph?: Glyph | null | undefined
+  strong?: boolean
 }
 
 type Sized = Block & { weight: number }
@@ -42,7 +43,8 @@ const toldOf = (cells: readonly (Block & Area)[]) =>
     : sumOf(cells.filter((cell) => cell.key !== 'other' && isNamed(cell)))
 
 function fold(blocks: readonly Block[], count: number, rest: LinkProps): readonly Block[] {
-  const tail = blocks.slice(count)
+  const shown = blocks.filter(({ strong }, index) => strong || index < count)
+  const tail = blocks.filter((block) => !shown.includes(block))
   if (tail.length < 2) return blocks
   const other = {
     key: 'other',
@@ -51,7 +53,7 @@ function fold(blocks: readonly Block[], count: number, rest: LinkProps): readonl
     value: sumOf(tail),
     link: rest,
   } as const
-  return [...blocks.slice(0, count), other]
+  return [...shown, other]
 }
 
 function place(blocks: readonly Sized[], area: Area): readonly (Sized & Area)[] {
@@ -134,7 +136,8 @@ export function Treemap({ label, blocks, rest, tell, priced, at, onAt }: Props) 
     <Plot label={label} onAt={onAt}>
       {(box) =>
         arrange(blocks, rest, box).map((cell) => {
-          const { key, name, hue, value, link, glyph, x, y, width, height } = cell
+          const { key, name, hue, value, link, glyph, strong, x, y, width, height } = cell
+          const print = (strong ? over : ink)(hue)
           const roomy = width >= 88 && height >= 64
           const big = roomy && fits(name, width, large)
           const size = big ? large : small
@@ -166,13 +169,13 @@ export function Treemap({ label, blocks, rest, tell, priced, at, onAt }: Props) 
                 width={width}
                 height={height}
                 rx={Math.min(corner, width / 2, height / 2)}
-                fill={tint(hue)}
+                fill={(strong ? tone : tint)(hue)}
               />
               {isNamed(cell) ? (
                 <text
                   x={left}
                   y={y + (big ? 20 : 16)}
-                  fill={ink(hue)}
+                  fill={print}
                   className={big ? 'text-body' : 'text-caption'}
                 >
                   <tspan className="font-medium">{name}</tspan>
@@ -193,7 +196,7 @@ export function Treemap({ label, blocks, rest, tell, priced, at, onAt }: Props) 
                   <text
                     x={left}
                     y={y + (roomy ? 24 : 16)}
-                    fill={ink(hue)}
+                    fill={print}
                     className={roomy ? 'text-heading' : 'text-caption'}
                   >
                     {share}
@@ -201,7 +204,7 @@ export function Treemap({ label, blocks, rest, tell, priced, at, onAt }: Props) 
                 )
               )}
               {big && glyph && fits(name, width - 24, size) && (
-                <foreignObject x={x + width - 24} y={y + 8} width={16} height={16} color={ink(hue)}>
+                <foreignObject x={x + width - 24} y={y + 8} width={16} height={16} color={print}>
                   <Glyph glyph={glyph} />
                 </foreignObject>
               )}

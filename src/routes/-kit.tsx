@@ -35,6 +35,7 @@ export const sections = [
   {
     label: 'Foundations',
     entries: [
+      { id: 'brand', label: 'Brand', icon: ColorsIcon },
       { id: 'hues', label: 'Hues', icon: PaintBoardIcon },
       { id: 'numbers', label: 'Numbers', icon: TextNumberSignIcon },
       { id: 'type', label: 'Type', icon: TextFontIcon },

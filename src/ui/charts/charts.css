@@ -1,3 +1,9 @@
+@utility dotted-line {
+  stroke-width: 1.8;
+  stroke-dasharray: 0.01 4.5;
+  stroke-linecap: round;
+}
+
 .chart .recharts-tooltip-wrapper {
   z-index: 10;
 }

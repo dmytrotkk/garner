@@ -14,6 +14,8 @@ const picks = [
   { value: 'split', label: 'Spent by category' },
   { value: 'load', label: 'Subscriptions' },
   { value: 'estimate', label: 'Subscriptions by month' },
+  { value: 'paid', label: 'What you pay for' },
+  { value: 'check', label: 'To check' },
   { value: 'fixed', label: 'Subscriptions and bills' },
   { value: 'prices', label: 'Price changes' },
   { value: 'accounts', label: 'Accounts' },
@@ -40,6 +42,7 @@ const second: Partial<Record<Pick, { board: Board; nth: number }>> = {
   between: { board: purses, nth: 0 },
   institution: { board: purses, nth: 3 },
   mix: { board: tail, nth: 0 },
+  check: { board: samples.full, nth: 1 },
 }
 
 const crowded: ReadonlySet<Pick> = new Set(['accounts', 'balance'])

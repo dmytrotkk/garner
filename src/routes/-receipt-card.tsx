@@ -10,7 +10,7 @@ import {
   moneyIn,
   useCategories,
   usually,
-  usualOf,
+  usualMonths,
   type View,
   wholeMonths,
 } from './-blocks.tsx'
@@ -31,7 +31,7 @@ function useBill(board: Board) {
   if (!bill) return null
   const { key, out, categories } = bill
   const link = inMonth(key, 'spent')
-  const { usual = 0 } = usually(usualOf(board), ({ out }) => out)
+  const usual = usually(whole.slice(-usualMonths), ({ out }) => out) ?? 0
   const told = (id: string | null) => {
     if (id === null) return { name: 'Other', hue: 'gray' as const, icon: null, link }
     const { words, ...category } = categoryOf(id)
@@ -53,7 +53,7 @@ function useBill(board: Board) {
       .sort(([, a], [, b]) => b - a)
       .map(([id, value]): Block => {
         const { icon, ...category } = told(id)
-        return { key: id, value, ...category, ...(icon && { glyph: icon }) }
+        return { key: id, value, ...category, glyph: icon }
       }),
   }
 }

@@ -1,5 +1,5 @@
-import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Link, type LinkProps } from '@tanstack/react-router'
+import { type ReactNode, useState } from 'react'
 import {
   date,
   dayMonth,
@@ -8,14 +8,18 @@ import {
   money,
   monthName,
   monthShort,
+  percent,
   plural,
   quantity,
+  sentence,
   units,
 } from '../core/format.ts'
+import { type Point, totalAt } from '../data/history.ts'
+import { isMonthEnd } from '../data/query.ts'
 import { type AssetId, type CanonicalId, type Day, dayOf, monthOf, scale } from '../data/schema.ts'
 import type { Currency } from '../data/settings.ts'
 import { Heat, type Square } from '../ui/charts/heat.tsx'
-import { byHue, sumAt, sumOf, tone } from '../ui/charts/layer.ts'
+import { byHue, type Layer, sumAt, sumOf, tone } from '../ui/charts/layer.ts'
 import { type Beat, Pulse } from '../ui/charts/pulse.tsx'
 import { Spark } from '../ui/charts/trend.tsx'
 import { type Hue, hues as palette } from '../ui/hues.ts'
@@ -26,13 +30,21 @@ import { TokenIcon } from '../ui/token.tsx'
 import { BarCard } from './-bar-card.tsx'
 import {
   type Board,
+  type Booked,
   between,
+  cents,
+  colored,
+  counted,
   coverOn,
+  type DayValue,
   type Entry,
+  flowOf,
   type Held,
   isCoin,
   isLate,
   type Month,
+  pageOf,
+  rounded,
   type Slip,
 } from './-board.ts'
 import { Brief } from './-brief.tsx'
@@ -41,16 +53,30 @@ import { root } from './-data.ts'
 import type { Named } from './-keys.tsx'
 import { MixCard } from './-mix-card.tsx'
 import { Amount, code, Money, sum } from './-money.tsx'
+import type { Party } from './-parties.ts'
 import { type Print, ReceiptStack, StatementPile } from './-piles.tsx'
 import { fit } from './-settle.ts'
-import { Cell, find, inMonth, onDay, quoted, Shell, startOf, timeOf, trailing } from './-tile.tsx'
+import {
+  Cell,
+  daysFrom,
+  find,
+  inMonth,
+  monthsIn,
+  onDay,
+  quoted,
+  Shell,
+  spanOf,
+  startOf,
+  timeOf,
+  trailing,
+  year,
+} from './-tile.tsx'
 import { Change, TrendCard, toneOf } from './-trend-card.tsx'
 
 export type View = { size: Size; board: Board; nth: number }
 
-export const year = 12
 const quarter = 91
-const usualMonths = 6
+export const usualMonths = 6
 const named = 5
 
 export const moneyIn =
@@ -59,9 +85,10 @@ export const moneyIn =
     <Money value={{ amount, currency }} format={format} />
   )
 
-const left = ({ kind }: Entry) => kind !== 'received'
 const real = ({ kind }: Entry) => kind !== 'fee'
-const spentOf = (entries: readonly Entry[]) => -sumOf(entries)
+
+export const opening = ({ focus }: Board, open: (query: string) => LinkProps) =>
+  focus?.on === 'merchant' ? undefined : open(focus?.query ?? 'spent')
 
 export const wholeMonths = ({ months }: Board) => months.filter(({ whole }) => whole)
 
@@ -79,7 +106,13 @@ export function Apart({ value, usual, currency, than = '' }: ApartProps) {
   )
 }
 
-export const usualOf = (board: Board) => wholeMonths(board).slice(-usualMonths)
+const before = ({ through }: Board, list: readonly Month[]) =>
+  list.filter(({ key }) => !through.startsWith(key))
+
+export const usualOf = (board: Board) => before(board, wholeMonths(board)).slice(-usualMonths)
+
+const wordsIn = ({ focus }: Pick<Board, 'focus'>, words: string) =>
+  focus && focus.on !== 'merchant' ? `${focus.query} ${words}` : words
 
 const lengthOf = (key: string) =>
   new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5)), 0)).getUTCDate()
@@ -121,7 +154,7 @@ const leading = (list: readonly Month[]): readonly string[] => {
   for (const { categories } of list)
     for (const [id, value] of categories) sums.set(id, (sums.get(id) ?? 0) + value)
   return [...sums]
-    .filter(([id, value]) => id && value > 0)
+    .filter(([id, value]) => id && cents(value) > 0)
     .sort(([, a], [, b]) => b - a)
     .slice(0, named)
     .map(([id]) => id)
@@ -136,51 +169,49 @@ const worths = [
 
 const layered = 5
 
-const coinLayers = ({ points, holdings }: Board): readonly Named[] => {
-  const coins = holdings.toSorted((a, b) => b.value - a.value)
-  const layersOf = (named: readonly Held[]): readonly Named[] => {
-    const taken = new Set<Hue>()
-    const layers = named.map(({ id, symbol, link, points: own }) => {
-      const held = new Map(own.map(({ day, crypto }) => [day, crypto]))
+type Band = Omit<Named, 'values'> & { points: readonly Point[] }
+
+const coinBands = ({ holdings }: Board): readonly Band[] => {
+  const taken = new Set<Hue>()
+  return holdings
+    .toSorted((a, b) => b.value - a.value)
+    .map(({ id, symbol, link, points }) => {
       const hue = [coinHue(id), ...spare].find((each) => !taken.has(each)) ?? 'gray'
       taken.add(hue)
-      return {
-        key: id,
-        name: symbol,
-        hue,
-        link,
-        values: points.map(({ day }) => held.get(day) ?? 0),
-      }
+      return { key: id, name: symbol, hue, link, points }
     })
-    const rest = points.map(({ crypto }, index) =>
-      Math.max(
-        0,
-        layers.reduce((left, { values }) => left - (values[index] ?? 0), crypto),
-      ),
-    )
-    return rest.some((value) => value >= 0.01)
+}
+
+function stacked(points: readonly Point[], bands: readonly Band[]): readonly Named[] {
+  const layersOf = (named: readonly Band[]): readonly Named[] => {
+    const layers = named.map(({ points: own, ...band }) => {
+      const held = new Map(own.map((point) => [point.day, totalAt(point)]))
+      return { ...band, values: points.map(({ day }) => held.get(day) ?? 0) }
+    })
+    const rest = points.map((point, index) => totalAt(point) - sumAt(layers, index))
+    return rest.some((value) => Math.abs(value) >= 0.01)
       ? [...layers, { key: 'other', name: 'Other', hue: 'gray', values: rest }]
       : layers
   }
-  const five = layersOf(coins.slice(0, layered))
-  return five.length > layered ? layersOf(coins.slice(0, layered - 1)) : five
+  const five = layersOf(bands.slice(0, layered))
+  return five.length > layered ? layersOf(bands.slice(0, layered - 1)) : five
 }
 
 export function Worth({ size, board }: View) {
   const { scope, points, currency, entries, accounts } = board
   const layers =
-    scope === 'crypto'
-      ? coinLayers(board)
-      : worths
+    scope === 'all'
+      ? worths
           .filter(({ key }) => points.some((point) => point[key] !== 0))
           .map((each) => ({ ...each, values: points.map((point) => point[each.key]) }))
+      : stacked(points, scope === 'crypto' ? coinBands(board) : colored(board))
   return (
     <Cell size={size}>
       <TrendCard
-        title={scope === 'crypto' ? 'Crypto' : 'Net worth'}
+        title={{ all: 'Net worth', crypto: 'Crypto', cash: 'Cash' }[scope]}
         size={size}
         currency={currency}
-        link={entries.length ? find('') : { to: '/crypto' }}
+        link={scope === 'cash' ? { to: '/fiat' } : entries.length ? find('') : { to: '/crypto' }}
         times={points.map(({ day }) => timeOf(day))}
         layers={layers}
         cover={coverOn(
@@ -194,76 +225,104 @@ export function Worth({ size, board }: View) {
   )
 }
 
-const running = (entries: readonly Entry[], count: number) => {
-  const days = Array.from({ length: count }, () => 0)
-  for (const { day, value } of entries) {
-    const at = Number(day.slice(8)) - 1
-    if (at < count) days[at] = (days[at] ?? 0) - value
-  }
-  let total = 0
-  return days.map((value) => {
-    total += value
+const latest = '99'
+
+const climb = (entries: readonly Entry[], marks: readonly string[], from: number) => {
+  let [next, total] = [0, 0]
+  return marks.map((mark) => {
+    for (let at = entries[next]; at && at.day.slice(from) <= mark; at = entries[++next])
+      total += at.value
     return total
   })
 }
 
-export function Spent({ size, board }: View) {
+type PaceProps = {
+  title: string
+  link?: LinkProps | undefined
+  size: Size
+  board: Board
+  days: readonly Day[]
+  mark: number
+  parts: readonly (Pick<Layer, 'key' | 'hue'> & { entries: readonly Entry[] })[]
+  before: readonly (readonly Entry[])[]
+  than: string
+}
+
+export function Pace({ days, mark, parts, before, than, board, ...card }: PaceProps) {
   const { through, today, currency } = board
-  const categoryOf = useCategories()
-  const summed = moneyIn(currency)
-  const key = through.slice(0, 7)
-  const length = lengthOf(key)
-  const spent = board.entries.filter(left)
-  const ids = leading(board.months.slice(-1))
-  const groups = Map.groupBy(
-    spent.filter(({ day }) => day.startsWith(key)),
-    ({ categoryId }) => (ids.includes(categoryId) ? categoryId : 'other'),
-  )
-  if (!groups.size) groups.set('other', [])
-  const layers = [...groups]
-    .map(([id, own]) => ({
-      key: id,
-      hue: categoryOf(id).hue,
-      values: running(own, Number(through.slice(8))),
-    }))
-    .toSorted(byHue)
-  const before = usualOf(board).map((month) => {
-    const line = running(
-      spent.filter(({ day }) => day.startsWith(month.key)),
-      lengthOf(month.key),
-    )
-    return Array.from({ length }, (_, index) => line[index] ?? line.at(-1) ?? 0)
-  })
-  const usual = Array.from(
-    { length: before.length && length },
-    (_, index) => before.reduce((sum, line) => sum + (line[index] ?? 0), 0) / before.length,
-  )
+  const marks = days.map((day) => day.slice(mark))
+  const known = marks.slice(0, days.indexOf(through) + 1)
+  const over = known.length === days.length
+  const layers = parts.map(({ entries, ...part }) => ({
+    ...part,
+    values: climb(entries, known, mark),
+  }))
+  const lines = before.map((entries) => climb(entries, marks.with(-1, latest), mark))
+  const usual = lines.length
+    ? marks.map((_, at) => lines.reduce((sum, line) => sum + (line[at] ?? 0), 0) / lines.length)
+    : []
+  const times = days.map(timeOf)
   const caption = (time: number | null) => {
-    if (time === null && isLate(through, today)) return `up to ${dayMonth(timeOf(through))}`
-    const by = time === null ? 'so far' : `by ${dayMonth(time)}`
-    if (!usual.length) return by
-    const index = new Date(time ?? timeOf(through)).getUTCDate() - 1
-    const gap = sumAt(layers, index) - (usual[index] ?? 0)
+    if (time === null && !over && isLate(through, today))
+      return `up to ${dayMonth(timeOf(through))}`
+    const by = time !== null ? `by ${dayMonth(time)}` : over ? '' : 'so far'
+    if (!usual.length) return by || 'in all'
+    const at = time === null ? known.length - 1 : times.indexOf(time)
+    const gap = sumAt(layers, at) - (usual[at] ?? 0)
     return (
       <>
-        {summed(Math.abs(gap))} {gap > 0 ? 'over' : 'under'} usual {by}
+        {Math.abs(gap) < 0.005 ? (
+          'same as'
+        ) : (
+          <>
+            {moneyIn(currency)(Math.abs(gap))} {gap > 0 ? 'over' : 'under'}
+          </>
+        )}{' '}
+        {than} {by}
       </>
     )
   }
   return (
-    <Cell size={size}>
+    <Cell size={card.size}>
       <TrendCard
-        title={`Spent in ${monthName(startOf(key))}`}
-        link={inMonth(key, 'spent')}
-        size={size}
+        {...card}
         currency={currency}
-        times={Array.from({ length }, (_, index) => startOf(key) + index * dayMs)}
+        times={times}
         layers={layers}
         usual={usual}
         caption={caption}
-        opens={(time) => onDay(dayOf(time), 'spent')}
+        opens={(time) => opening(board, (query) => onDay(dayOf(time), query))}
       />
     </Cell>
+  )
+}
+
+export function Spent({ size, board }: View) {
+  const { through, focus } = board
+  const categoryOf = useCategories()
+  const key = through.slice(0, 7)
+  const own = counted(board)
+  const page = pageOf(board)
+  const top = leading(board.months.slice(-1))
+  const parts = Map.groupBy(
+    own.filter(({ day }) => day.startsWith(key)),
+    ({ categoryId }) => (page || top.includes(categoryId) ? categoryId : 'other'),
+  )
+  if (!parts.size) parts.set(page?.categoryId ?? 'other', [])
+  return (
+    <Pace
+      title={`${sentence(flowOf(board))} in ${monthName(startOf(key))}`}
+      link={focus?.on === 'search' ? undefined : opening(board, (query) => inMonth(key, query))}
+      size={size}
+      board={board}
+      days={daysFrom(startOf(key), lengthOf(key))}
+      mark={8}
+      parts={[...parts]
+        .map(([id, entries]) => ({ key: id, hue: categoryOf(id).hue, entries }))
+        .toSorted(byHue)}
+      before={usualOf(board).map((month) => own.filter(({ day }) => day.startsWith(month.key)))}
+      than="usual"
+    />
   )
 }
 
@@ -302,13 +361,13 @@ export function KeptCard({ list, currency, size = 'wide' }: KeptCardProps) {
   )
 }
 
-export const spanOf = (size: Size) => (size === 'small' ? 6 : year)
+export const monthsFor = (size: Size) => (size === 'small' ? 6 : year)
 
 export function Kept({ size, board }: View) {
   return (
     <Cell size={size}>
       <KeptCard
-        list={wholeMonths(board).slice(-spanOf(size))}
+        list={wholeMonths(board).slice(-monthsFor(size))}
         currency={board.currency}
         size={size}
       />
@@ -321,10 +380,19 @@ type LabelledProps = { category: Pick<Category, 'hue' | 'icon'>; size?: 'sm' | '
 export const Labelled = ({ category: { hue, icon }, size = 'md' }: LabelledProps) =>
   icon ? <Tile hue={hue} icon={icon} size={size} /> : <Blank size={size} />
 
+export const linkOf = (board: Pick<Board, 'focus'>, { key, link }: Party) =>
+  key === pageOf(board)?.id ? undefined : link
+
+export const faceOf = (
+  board: Pick<Board, 'focus'>,
+  { hue, icon }: LabelledProps['category'],
+  { glyph }: Party,
+) => ({ hue, icon: (pageOf(board) ? (glyph ?? icon) : (icon ?? glyph)) ?? null })
+
 export const beatsOf = (
   through: Day,
-  own: readonly Pick<Entry, 'day' | 'value'>[],
-  sign: 1 | -1,
+  own: readonly DayValue[],
+  sign: 1 | -1 = 1,
 ): readonly Beat[] => {
   const sums = new Map<string, number>()
   for (const { day, value } of own) {
@@ -334,18 +402,20 @@ export const beatsOf = (
   return trailing(through, year).map((key) => ({ key, value: Math.max(0, sums.get(key) ?? 0) }))
 }
 
-type MonthRowProps = Omit<RowProps, 'chart'> & {
-  hue: Hue
-  beats: readonly Beat[]
-  words: string
-  currency: Currency
-  lit?: number
-  leaving?: boolean
-  dated?: (key: string) => string
-}
+type MonthRowProps = Omit<RowProps, 'chart' | 'name'> &
+  ({ name: string; label?: string } | { name: ReactNode; label: string }) & {
+    hue: Hue
+    beats: readonly Beat[]
+    words?: string
+    currency: Currency
+    lit?: number
+    leaving?: boolean
+    dated?: (key: string) => string | undefined
+  }
 
 export function MonthRow(props: MonthRowProps) {
-  const { hue, beats, words, currency, lit, leaving, dated, detail, value, ...row } = props
+  const { label = `${props.name} by month`, hue, beats, words, currency, ...rest } = props
+  const { lit, leaving, dated, detail, value, ...row } = rest
   const [at, setAt] = useState<number | null>(null)
   const beat = at === null ? undefined : beats[at]
   return (
@@ -353,13 +423,15 @@ export function MonthRow(props: MonthRowProps) {
       {...row}
       chart={
         <Pulse
-          label={`${row.name} by month`}
+          label={label}
           hue={hue}
           beats={beats}
           lit={lit}
           at={at}
           onAt={setAt}
-          link={(index) => inMonth(beats[index]?.key ?? '', words)}
+          link={(index) =>
+            words === undefined ? undefined : inMonth(beats[index]?.key ?? '', words)
+          }
         />
       }
       detail={beat ? (dated?.(beat.key) ?? `in ${monthName(startOf(beat.key))}`) : detail}
@@ -370,32 +442,34 @@ export function MonthRow(props: MonthRowProps) {
 
 const ranks = new Intl.PluralRules('en', { type: 'ordinal' })
 const endings: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'st', two: 'nd', few: 'rd' }
-const nth = (value: number) => `${value}${endings[ranks.select(value)] ?? 'th'}`
+export const ordinal = (value: number) => `${value}${endings[ranks.select(value)] ?? 'th'}`
+
+export const categoriesOf = ({ months }: Board) =>
+  [...(months.at(-1)?.categories ?? [])]
+    .filter(([, value]) => cents(value) > 0)
+    .sort(([, a], [, b]) => b - a)
 
 export function Where({ size, board }: View) {
-  const { through, currency, entries, months } = board
+  const { through, currency } = board
   const categoryOf = useCategories()
   const summed = moneyIn(currency)
-  const until = through.slice(8)
+  const over = isMonthEnd(through)
+  const until = over ? '31' : through.slice(8)
   const past = new Set(usualOf(board).map(({ key }) => key))
-  const top = [...(months.at(-1)?.categories ?? [])]
-    .filter(([, value]) => value > 0)
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, fit(size))
+  const top = categoriesOf(board).slice(0, fit(size))
+  const spent = counted(board).filter(({ day }) => day.slice(8) <= until)
   return (
     <Shell
       size={size}
       title="Categories"
       link={{ to: '/categories' }}
-      aside={`Each month by the ${nth(Number(until))}`}
+      aside={over ? '12 months' : `Each month by the ${ordinal(Number(until))}`}
     >
       <Rows>
         {top.map(([id, value]) => {
           const category = categoryOf(id)
-          const own = entries.filter(
-            (entry) => left(entry) && entry.categoryId === id && entry.day.slice(8) <= until,
-          )
-          const beats = beatsOf(through, own, -1)
+          const own = spent.filter(({ categoryId }) => categoryId === id)
+          const beats = beatsOf(through, own)
           const usual = past.size
             ? sumOf(beats.filter(({ key }) => past.has(key))) / past.size
             : null
@@ -404,14 +478,16 @@ export function Where({ size, board }: View) {
               key={id}
               link={category.link}
               name={category.name}
-              words={category.words}
+              words={wordsIn(board, category.words)}
               lead={<Labelled category={category} />}
-              note={usual === null ? 'The first month' : <>Usually {summed(usual, 'rough')}</>}
+              note={usual === null ? 'No usual month yet' : <>Usually {summed(usual, 'rough')}</>}
               hue={category.hue}
               beats={beats}
               currency={currency}
               dated={(key) =>
-                `by ${dayMonth(startOf(key) + (Math.min(Number(until), lengthOf(key)) - 1) * dayMs)}`
+                over
+                  ? undefined
+                  : `by ${dayMonth(startOf(key) + (Math.min(Number(until), lengthOf(key)) - 1) * dayMs)}`
               }
               detail={usual !== null && <Apart value={value} usual={usual} currency={currency} />}
               value={summed(value)}
@@ -468,16 +544,30 @@ const trendHues = { positive: 'green', negative: 'red', dim: 'gray' } as const s
   Hue
 >
 
-export const coinsOf = ({ holdings }: Pick<Board, 'holdings'>) => holdings.filter(isCoin)
+const coinsOf = ({ holdings }: Pick<Board, 'holdings'>) => holdings.filter(isCoin)
+
+const isForeign = ({ id }: Held, { currency }: Pick<Board, 'currency'>) => id !== `fiat:${currency}`
+
+export const heldIn = (board: Board) =>
+  board.scope !== 'cash'
+    ? coinsOf(board)
+    : board.holdings.some((held) => isForeign(held, board))
+      ? board.holdings
+      : []
 
 export function Holdings({ size, board }: View) {
+  const [title, priced, link] =
+    board.scope === 'cash'
+      ? (['Currencies', 'Rate', { to: '/fiat' }] as const)
+      : (['Holdings', 'Price', { to: '/crypto' }] as const)
   return (
-    <Shell size={size} title="Holdings" link={{ to: '/crypto' }} aside="Price, 3 months">
+    <Shell size={size} title={title} link={link} aside={`${priced}, 3 months`}>
       <Rows>
-        {coinsOf(board)
+        {heldIn(board)
           .slice(0, fit(size))
-          .map(({ id, symbol, amount, value, closes, link }) => {
-            const prices = closes.slice(-quarter)
+          .map((held) => {
+            const { id, symbol, amount, value, closes, link } = held
+            const prices = isForeign(held, board) ? closes.slice(-quarter) : []
             const [first, last] = [prices[0], prices.at(-1)]
             const change = first && last ? last / first - 1 : 0
             return (
@@ -490,7 +580,7 @@ export function Holdings({ size, board }: View) {
                 chart={
                   prices.length > 1 && (
                     <Spark
-                      label={`${symbol} price over 3 months`}
+                      label={`${symbol} ${priced.toLowerCase()} over 3 months`}
                       hue={trendHues[toneOf(change)]}
                       values={prices}
                     />
@@ -506,9 +596,28 @@ export function Holdings({ size, board }: View) {
   )
 }
 
-type EntriesProps = Pick<Board, 'entries' | 'through' | 'currency'> & { rows: readonly Entry[] }
+export const rowOf = (
+  board: Pick<Board, 'focus'>,
+  category: Category,
+  party: Party,
+  share: number,
+) => {
+  const lead = <Labelled category={faceOf(board, category, party)} />
+  return pageOf(board)
+    ? { lead, note: `${percent(share)} of the total` }
+    : {
+        lead,
+        leadLink: { ...category.link, 'aria-label': category.name },
+        note: category.name,
+      }
+}
 
-export function Entries({ rows, entries, through, currency }: EntriesProps) {
+type EntriesProps = Pick<Board, 'entries' | 'through' | 'currency' | 'focus'> & {
+  rows: readonly Entry[]
+  total?: number
+}
+
+export function Entries({ rows, entries, through, currency, focus, total = 0 }: EntriesProps) {
   const categoryOf = useCategories()
   return (
     <Rows>
@@ -520,10 +629,8 @@ export function Entries({ rows, entries, through, currency }: EntriesProps) {
             key={key}
             link={party.link}
             name={party.name}
-            words={quoted(party.words)}
-            lead={<Labelled category={category} />}
-            leadLink={{ ...category.link, 'aria-label': category.name }}
-            note={category.name}
+            words={wordsIn({ focus }, quoted(party.words))}
+            {...rowOf({ focus }, category, party, Math.abs(value) / total)}
             hue={category.hue}
             beats={beatsOf(through, own, kind === 'received' ? 1 : -1)}
             currency={currency}
@@ -551,37 +658,46 @@ export function Latest({ size, board }: View) {
   )
 }
 
-export const biggestOf = ({ entries, through }: Pick<Board, 'entries' | 'through'>) =>
-  entries.filter((entry) => entry.kind === 'spent' && entry.day.startsWith(through.slice(0, 7)))
+const biggestOf = (board: Board) => {
+  const since = board.focus?.from ?? `${board.through.slice(0, 7)}-01`
+  const sign = flowOf(board) === 'received' ? 1 : -1
+  return board.entries
+    .filter(({ kind, day, value }) => kind === flowOf(board) && day >= since && value * sign > 0)
+    .sort((a, b) => (b.value - a.value) * sign)
+}
+
+const outlier = 2
+
+export const standing = (board: Board) => {
+  const list = biggestOf(board)
+  const most = Math.abs(list[0]?.value ?? 0)
+  return board.focus
+    ? most * list.length >= Math.abs(sumOf(list)) * outlier && list.length > 1
+    : list.length > 0
+}
 
 export function Biggest({ size, board }: View) {
   const key = board.through.slice(0, 7)
+  const list = biggestOf(board)
   return (
     <Shell
       size={size}
-      title={`Biggest in ${monthName(startOf(key))}`}
-      link={inMonth(key, 'spent')}
-      aside="12 months"
+      title={board.focus ? 'Biggest payments' : `Biggest in ${monthName(startOf(key))}`}
+      link={board.focus ? opening(board, find) : inMonth(key, 'spent')}
+      aside={board.focus?.within ?? '12 months'}
     >
-      <Entries
-        {...board}
-        rows={biggestOf(board)
-          .sort((a, b) => a.value - b.value)
-          .slice(0, fit(size))}
-      />
+      <Entries {...board} rows={list.slice(0, fit(size))} total={Math.abs(sumOf(list))} />
     </Shell>
   )
 }
 
 export const weeks = 52
-const keyed = 4
+const shades = 4
 
 export const daysTo = (through: Day) => {
   const last = timeOf(through)
   const start = last - (((new Date(last).getUTCDay() + 6) % 7) + (weeks - 1) * 7) * dayMs
-  return Array.from({ length: (last - start) / dayMs + 1 }, (_, index) =>
-    dayOf(start + index * dayMs),
-  )
+  return daysFrom(start, (last - start) / dayMs + 1)
 }
 
 const leveled = (values: readonly number[]) => {
@@ -595,15 +711,16 @@ const leveled = (values: readonly number[]) => {
 export const monthMarks = (days: readonly Day[]) =>
   days.flatMap((day, at) => (day.endsWith('-01') ? [{ at, label: monthShort(timeOf(day)) }] : []))
 
-export function Days({ size, board: { entries, through, currency } }: View) {
+export function Days({ size, board }: View) {
+  const { entries, months, through, currency, focus } = board
   const [at, setAt] = useState<number | null>(null)
   const categoryOf = useCategories()
-  const byDay = Map.groupBy(entries.filter(left), ({ day }) => day)
+  const byDay = Map.groupBy(counted(board), ({ day }) => day)
   const key = through.slice(0, 7)
   const cells = daysTo(through).map((day) => {
     const own = byDay.get(day) ?? []
-    const most = own.toSorted((a, b) => a.value - b.value)[0]
-    return { day, value: spentOf(own), most: most?.categoryId ?? '' }
+    const [top] = own.toSorted((a, b) => b.value - a.value)
+    return { day, value: sumOf(own), most: top?.categoryId ?? '' }
   })
   const days = new Map<string, number>()
   for (const { value, most } of cells)
@@ -612,31 +729,41 @@ export function Days({ size, board: { entries, through, currency } }: View) {
     .sort(([, a], [, b]) => b - a)
     .map(([id]) => ({ id, ...categoryOf(id) }))
     .filter(({ hue }, index, all) => all.findIndex((each) => each.hue === hue) === index)
-    .slice(0, keyed)
+    .slice(0, shades)
   const hueOf = (id: string) => keys.find((key) => key.id === id)?.hue ?? 'gray'
-  const other = cells.some(({ value, most }) => value > 0 && hueOf(most) === 'gray')
+  const other = cells.some(({ value, most }) => value > 0 && !keys.some(({ id }) => id === most))
+  const keyed = keys.length > 1 || other
   const level = leveled(cells.map(({ value }) => value))
   const cell = at === null ? undefined : cells[at]
   const first = entries[0]?.day ?? through
   const quiet = cells.filter(
     ({ day, value }) => value <= 0 && day >= first && day.startsWith(key),
   ).length
+  const opened = dayOf(startOf(months[0]?.key ?? key))
+  const from = focus && focus.from > opened ? focus.from : opened
+  const paid = [...byDay].filter(([day, own]) => day >= from && sumOf(own) > 0).length
+  const title = flowOf(board) === 'received' ? 'Income by day' : 'Spending by day'
   const note = cell ? (
     <>
       {dayMonth(timeOf(cell.day))}, {moneyIn(currency)(cell.value)}
-      {cell.value > 0 && cell.most && `, mostly ${categoryOf(cell.most).name.toLowerCase()}`}
+      {keyed &&
+        cell.value > 0 &&
+        cell.most &&
+        `, mostly ${categoryOf(cell.most).name.toLowerCase()}`}
     </>
+  ) : focus ? (
+    `on ${paid} of ${plural((timeOf(through) - timeOf(from)) / dayMs + 1, 'day')}`
   ) : (
     `${quiet ? plural(quiet, 'quiet day') : 'No quiet days'} in ${monthName(startOf(key))}`
   )
   return (
     <Shell
       size={size}
-      title="Spending by day"
-      link={find('spent')}
+      title={title}
+      link={opening(board, find)}
       {...(size === 'small' ? { caption: note } : { aside: note })}
     >
-      {size !== 'small' && (
+      {size !== 'small' && keyed && (
         <span className="flex gap-x-2 text-caption text-dim">
           {keys.map(({ id, name, hue, link }) => (
             <Key key={id} color={tone(hue)} link={link}>
@@ -651,7 +778,7 @@ export function Days({ size, board: { entries, through, currency } }: View) {
         </span>
       )}
       <Heat
-        label="Spending by day"
+        label={title}
         weeks={weeks}
         marks={monthMarks(cells.map(({ day }) => day))}
         squares={cells.map(({ day, value, most }) => ({
@@ -661,7 +788,7 @@ export function Days({ size, board: { entries, through, currency } }: View) {
         }))}
         at={at}
         onAt={setAt}
-        link={(index) => onDay(cells[index]?.day ?? through, 'spent')}
+        link={(index) => opening(board, (query) => onDay(cells[index]?.day ?? through, query))}
       />
     </Shell>
   )
@@ -671,51 +798,137 @@ export const useSpending = () => {
   const categoryOf = useCategories()
   return (list: readonly Month[]): readonly Named[] => {
     const ids = leading(list)
+    const values = list.map(({ categories }) =>
+      [...categories].reduce((sum, [id, value]) => (ids.includes(id) ? sum : sum + value), 0),
+    )
+    const rest: Named = {
+      key: 'other',
+      name: 'Other',
+      hue: 'gray',
+      pale: true,
+      link: { to: '/categories' },
+      values,
+    }
     return [
       ...ids
         .map((id) => ({
           key: id,
           ...categoryOf(id),
-          values: list.map(({ categories }) => Math.max(0, categories.get(id) ?? 0)),
+          values: list.map(({ categories }) => categories.get(id) ?? 0),
         }))
         .toSorted(byHue),
-      {
-        key: 'other',
-        name: 'Other',
-        hue: 'gray',
-        pale: true,
-        link: { to: '/categories' },
-        values: list.map(({ categories }) =>
-          Math.max(
-            0,
-            [...categories].reduce((sum, [id, value]) => (ids.includes(id) ? sum : sum + value), 0),
-          ),
-        ),
-      },
+      ...(values.some(cents) ? [rest] : []),
     ]
   }
 }
 
 export const usually = (list: readonly Month[], of: (month: Month) => number) => {
   const past = list.filter(({ whole }) => whole)
-  return past.length ? { usual: past.reduce((sum, month) => sum + of(month), 0) / past.length } : {}
+  return past.length ? past.reduce((sum, month) => sum + of(month), 0) / past.length : undefined
 }
 
-export function Months({ size, board: { months, currency } }: View) {
+const mostAt = (entries: readonly Entry[]) =>
+  [...Map.groupBy(entries, ({ party }) => party)].reduce(
+    (top, [{ name }, own]) => {
+      const value = sumOf(own)
+      return value > top.value ? { name, value } : top
+    },
+    { name: '', value: 0 },
+  ).name
+
+export const medianOf = (values: readonly number[]) =>
+  values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) / 2)] ?? 0
+
+export const fair = (values: readonly number[]) => {
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+  return Math.abs(medianOf(values) - mean) * 2 <= mean
+}
+
+const largest = (booked: readonly Booked[], total: number, currency: Currency) => {
+  const paid = booked.filter(({ value }) => value > 0)
+  const most = Math.max(...paid.map(({ value }) => value))
+  return (
+    paid.length > 0 && (
+      <>
+        , {plural(paid.length, 'payment')}
+        {paid.length > 1 && most * 2 > total && cents(most) <= cents(total) && (
+          <>, one of {moneyIn(currency)(most)}</>
+        )}
+      </>
+    )
+  )
+}
+
+export const flowing = (board: Board) =>
+  flowOf(board) === 'received' ? (month: Month) => month.in : (month: Month) => month.out
+
+export function Months({ size, board }: View) {
+  const { months, currency, focus, through } = board
+  const categoryOf = useCategories()
   const spending = useSpending()
-  const past = months.slice(-spanOf(size))
+  const received = flowOf(board) === 'received'
+  const sum = flowing(board)
+  const own = counted(board)
+  const covered = focus ? months.filter(({ key }) => key >= focus.from.slice(0, 7)).length : 0
+  const list = months.slice(-Math.max(monthsFor(size), covered))
+  const page = pageOf(board)
+  const past = focus ? list.slice(-year) : before(board, list)
+  const mean = usually(past, sum) ?? 0
+  const told = focus?.on !== 'merchant' || fair(past.filter(({ whole }) => whole).map(sum))
+  const usual = told && cents(mean) > 0 ? mean : undefined
+  const total = focus ? rounded(sumOf(own.filter(({ day }) => day >= focus.from))) : 0
+  const money = moneyIn(currency)
+  const byCategory = ({ categoryId }: Entry) => (focus?.on === 'category' ? focus.id : categoryId)
+  const monthly = page && usual
+  const rest = focus && {
+    months: covered,
+    amount: monthly ?? total,
+    caption: monthly ? (
+      <>
+        a month, {money(total, 'compact')} {focus.within}
+      </>
+    ) : (
+      <>
+        {focus.within}
+        {usual && <>, usually {money(usual, 'compact')} a month</>}
+      </>
+    ),
+  }
   return (
     <Cell size={size}>
       <BarCard
-        title="Spending by month"
+        title={received ? 'Income by month' : 'Spending by month'}
         size={size}
         currency={currency}
-        link={{ to: '/categories' }}
-        times={timesOf(past)}
-        layers={spending(past)}
-        {...usually(past, ({ out }) => out)}
-        running
-        opens={(time) => inMonth(monthOf(time), 'spent')}
+        link={focus ? opening(board, find) : { to: '/categories' }}
+        times={timesOf(list)}
+        layers={
+          page
+            ? [...Map.groupBy(own, byCategory)]
+                .map(([id, each]) => ({
+                  key: id,
+                  ...categoryOf(id),
+                  values: list.map(({ key }) =>
+                    sumOf(each.filter(({ day }) => day.startsWith(key))),
+                  ),
+                }))
+                .filter(({ values }) => values.some(cents))
+                .toSorted(byHue)
+            : spending(list)
+        }
+        usual={usual}
+        figure={(index) => (list[index] ? rounded(sum(list[index])) : 0)}
+        caption={(index) => {
+          const month = list[index]
+          const inside = ({ day }: Entry) => day.startsWith(month?.key ?? '')
+          if (month && focus?.on === 'merchant')
+            return largest(focus.booked.filter(inside), sum(month), currency)
+          const name = page && mostAt(own.filter(inside))
+          return name && `, most ${received ? 'from' : 'at'} ${name}`
+        }}
+        rest={rest}
+        running={!isMonthEnd(through)}
+        opens={(time) => opening(board, (query) => inMonth(monthOf(time), query))}
       />
     </Cell>
   )
@@ -735,7 +948,7 @@ export const varied = (board: Board) => {
 export function OneCategory({ size, board, nth }: View) {
   const id = varied(board)[nth] ?? ''
   const { name, hue, link, words } = useCategories()(id)
-  const past = board.months.slice(-spanOf(size))
+  const past = board.months.slice(-monthsFor(size))
   const spent = ({ categories }: Month) => Math.max(0, categories.get(id) ?? 0)
   return (
     <Cell size={size}>
@@ -746,8 +959,8 @@ export function OneCategory({ size, board, nth }: View) {
         currency={board.currency}
         times={timesOf(past)}
         layers={[{ key: id, hue, values: past.map(spent) }]}
-        {...usually(past, spent)}
-        running
+        usual={usually(before(board, past), spent)}
+        running={!isMonthEnd(board.through)}
         opens={(time) => inMonth(monthOf(time), words)}
       />
     </Cell>
@@ -756,44 +969,51 @@ export function OneCategory({ size, board, nth }: View) {
 
 const recentMonths = 3
 
-export function merchantsOf({ entries, through }: Pick<Board, 'entries' | 'through'>) {
-  const since = trailing(through, recentMonths)[0] ?? ''
-  return [
-    ...Map.groupBy(
-      entries.filter((entry) => entry.kind === 'spent'),
-      ({ party }) => party,
-    ),
-  ]
+const since = ({ focus, through }: Board) => focus?.from ?? trailing(through, recentMonths)[0] ?? ''
+
+export function merchantsOf(board: Board) {
+  const from = since(board)
+  return [...Map.groupBy(counted(board).filter(real), ({ party }) => party)]
     .map(([party, own]) => {
-      const recent = own.filter(({ day }) => day >= since)
-      return { party, own, count: recent.length, value: spentOf(recent) }
+      const recent = own.filter(({ day }) => day >= from)
+      return { party, own, count: recent.length, value: sumOf(recent) }
     })
-    .filter(({ value }) => value > 0)
+    .filter(({ value }) => cents(value) > 0)
     .sort((a, b) => b.value - a.value)
 }
 
 export function Merchants({ size, board }: View) {
   const categoryOf = useCategories()
-  const { through, currency } = board
-  const top = merchantsOf(board).slice(0, fit(size))
+  const { through, currency, focus } = board
+  const list = merchantsOf(board)
+  const total = sumOf(list)
   return (
-    <Shell size={size} title="Top merchants" link={find('spent last 3 months')} aside="3 months">
+    <Shell
+      size={size}
+      title={flowOf(board) === 'received' ? 'Paid by' : 'Top merchants'}
+      link={
+        focus?.on === 'search'
+          ? undefined
+          : opening(board, (query) =>
+              find(`${query} ${spanOf(since(board).slice(0, 7), through.slice(0, 7))}`),
+            )
+      }
+      aside={focus?.within ?? '3 months'}
+    >
       <Rows>
-        {top.map(({ party, own, count, value }) => {
+        {list.slice(0, fit(size)).map(({ party, own, count, value }) => {
           const category = categoryOf(own.at(-1)?.categoryId ?? '')
           return (
             <MonthRow
               key={party.key}
               link={party.link}
               name={party.name}
-              words={quoted(party.words)}
-              lead={<Labelled category={category} />}
-              leadLink={{ ...category.link, 'aria-label': category.name }}
-              note={category.name}
+              words={wordsIn(board, quoted(party.words))}
+              {...rowOf(board, category, party, value / total)}
               hue={category.hue}
-              beats={beatsOf(through, own, -1)}
+              beats={beatsOf(through, own)}
               currency={currency}
-              lit={recentMonths}
+              lit={focus ? monthsIn(focus.from, through) : recentMonths}
               detail={plural(count, 'time')}
               value={moneyIn(currency)(value)}
             />
@@ -883,10 +1103,8 @@ export function Coin({ size, board, nth }: View) {
   return held && <Priced size={size} board={board} held={held} />
 }
 
-export const foreign = ({ holdings, currency }: Board) =>
-  holdings.filter(
-    (held) => !isCoin(held) && held.id !== `fiat:${currency}` && held.closes.length > 1,
-  )
+export const foreign = (board: Board) =>
+  board.holdings.filter((held) => !isCoin(held) && isForeign(held, board) && held.closes.length > 1)
 
 export function Rate({ size, board, nth }: View) {
   const held = foreign(board)[nth]
@@ -894,7 +1112,7 @@ export function Rate({ size, board, nth }: View) {
 }
 
 const Waiting = ({ children, ...card }: Omit<StatCardProps, 'size'>) => (
-  <Shell size="small" {...card}>
+  <Shell size="small" waiting {...card}>
     <div className="-mx-4 -mt-3 -mb-4 flex min-h-0 flex-1 justify-center overflow-clip rounded-b-surface">
       {children}
     </div>
@@ -968,6 +1186,7 @@ export function Unsorted({ size, board: { movements } }: View) {
       figure={`${quantity(movements.count)} to categorize`}
       caption="payments without a category"
       link={find('uncategorized')}
+      waiting
     >
       <div className="-mx-2 -my-1 mt-auto">
         <Brief
@@ -984,9 +1203,10 @@ export function Unsorted({ size, board: { movements } }: View) {
   )
 }
 
-export function Late({ board: { late, today } }: View) {
+export function Late({ board, nth }: View) {
+  const late = board.late[nth]
   if (!late) return null
-  const [first = '', middle = '', last = ''] = trailing(today, 3).map((key) =>
+  const [first = '', middle = '', last = ''] = trailing(board.today, 3).map((key) =>
     monthName(startOf(key)),
   )
   return (

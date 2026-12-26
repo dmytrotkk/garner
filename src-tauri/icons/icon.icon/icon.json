@@ -1,127 +1,135 @@
 {
-  "features" : [
+  "features": [
     "refractivity",
     "specular-location"
   ],
-  "fill" : {
-    "automatic-gradient" : "extended-srgb:0.00000,0.53333,1.00000,1.00000"
+  "fill": {
+    "solid": "display-p3:1.00000,1.00000,1.00000,1.00000"
   },
-  "groups" : [
+  "groups": [
     {
-      "layers" : [
+      "blur-material": 0.07,
+      "layers": [
         {
-          "fill-specializations" : [
+          "fill-specializations": [
             {
-              "value" : {
-                "automatic-gradient" : "display-p3:1.00000,1.00000,1.00000,0.99951"
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.32000"
               }
             },
             {
-              "appearance" : "dark",
-              "value" : {
-                "automatic-gradient" : "display-p3:0.45483,0.80713,0.48828,1.00000"
-              }
-            }
-          ],
-          "image-name" : "garner3.svg",
-          "name" : "garner3",
-          "position" : {
-            "scale" : 0.55,
-            "translation-in-points" : [
-              0,
-              0
-            ]
-          }
-        }
-      ],
-      "refractivity" : {
-        "depth" : 0.48734375,
-        "enabled" : true,
-        "strength" : -0.0312890625
-      },
-      "shadow" : {
-        "kind" : "layer-color",
-        "opacity" : 0.5
-      },
-      "specular" : "inside",
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
-    },
-    {
-      "layers" : [
-        {
-          "fill-specializations" : [
-            {
-              "value" : {
-                "automatic-gradient" : "display-p3:1.00000,1.00000,1.00000,0.99951"
+              "appearance": "dark",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.18000"
               }
             },
             {
-              "appearance" : "dark",
-              "value" : {
-                "automatic-gradient" : "display-p3:0.29108,0.41662,0.19022,1.00000"
+              "appearance": "tinted",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.50000"
               }
             }
           ],
-          "image-name" : "garner3.svg",
-          "name" : "garner3",
-          "position" : {
-            "scale" : 0.54,
-            "translation-in-points" : [
-              0,
-              0
-            ]
-          }
+          "image-name": "pill.svg",
+          "name": "pill"
         }
       ],
-      "shadow" : {
-        "kind" : "none",
-        "opacity" : 0.5
+      "name": "pill",
+      "refractivity": {
+        "depth": 0.477890625,
+        "enabled": true,
+        "strength": 0.708828125
       },
-      "specular" : false,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.7
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 1
       }
     },
     {
-      "layers" : [
+      "blend-mode": "hard-light",
+      "blur-material": null,
+      "layers": [
         {
-          "fill-specializations" : [
+          "fill-specializations": [
             {
-              "appearance" : "dark",
-              "value" : {
-                "automatic-gradient" : "display-p3:0.01935,0.06335,0.09424,1.00000"
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.02000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.02000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "display-p3:1.00000,1.00000,1.00000,0.02000"
               }
             }
           ],
-          "image-name" : "background.png",
-          "name" : "background",
-          "position" : {
-            "scale" : 0.92,
-            "translation-in-points" : [
+          "hidden": false,
+          "image-name": "sheet.svg",
+          "name": "sheet"
+        }
+      ],
+      "name": "sheet",
+      "refractivity": {
+        "depth": 0.6233984375,
+        "enabled": true,
+        "strength": 0.0935546875
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.6
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.9
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "flow.svg",
+          "name": "flow",
+          "position": {
+            "scale": 1.65,
+            "translation-in-points": [
               0,
               0
             ]
           }
         }
       ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "name": "flow",
+      "refractivity": {
+        "depth": 0.2,
+        "enabled": true,
+        "strength": 0.25
       },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": "inside",
+      "translucency": {
+        "enabled": true,
+        "value": 0.1
       }
     }
   ],
-  "supported-platforms" : {
-    "circles" : [
+  "supported-platforms": {
+    "circles": [
       "watchOS"
     ],
-    "squares" : "shared"
+    "squares": "shared"
   }
 }

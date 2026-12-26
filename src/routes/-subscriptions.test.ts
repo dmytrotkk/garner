@@ -5,7 +5,7 @@ import { movements } from '../data/ledger.ts'
 import { createMerchant, identify, merchants } from '../data/merchants.ts'
 import { type Day, monthOf, q } from '../data/schema.ts'
 import { valuation } from '../data/spending.ts'
-import { say, words } from '../data/subscriptions.ts'
+import { labels, movePlan, renamePlan, say, words } from '../data/subscriptions.ts'
 import { daysOf } from '../data/transfers.ts'
 import { cents } from './-board.ts'
 import { byAi, type Estimate, estimated, estimateOf, grouped, monthlyOf } from './-subscriptions.ts'
@@ -39,6 +39,7 @@ async function open(...entries: Paid[]) {
       {
         rows,
         words: await words(db),
+        labels: await labels(db),
         context: await valuation(db, rows),
         merchants: await merchants(db),
       },
@@ -124,6 +125,28 @@ test('a plan names what the AI decided of it', () => {
   expect(byAi({ ...plan, by: 'ai', life: cancelled, cancelledOn: '2026-12-03' })).toBe(dec3)
   expect(byAi({ ...plan, proof: 'ai', by: 'ai', cancelledOn: '2026-12-03' })).toBe(dec3)
   expect(byAi({ ...plan, by: 'user', life: cancelled, cancelledOn: '2026-12-03' })).toBeNull()
+})
+
+test('a plan the user named and moved shows so, with its payee beside it, and counts where it went', async () => {
+  const { db, groups, names } = await open(...monthly('Radio', 'Landlord'))
+  await identify(db, 'landlord', null)
+  const [rent] = (await groups()).bills
+  if (!rent) throw new Error('a bill')
+  await movePlan(db, rent)
+  await renamePlan(db, rent, 'Studio')
+  expect(await names()).toEqual({
+    subscriptions: ['Radio', 'Studio'],
+    bills: [],
+    ended: [],
+    once: [],
+  })
+  const found = await groups()
+  const studio = found.subscriptions.find(({ party }) => party.name === 'Studio')
+  expect(studio).toMatchObject({ paidTo: 'Landlord', party: { ...rent.party, name: 'Studio' } })
+  near(
+    estimated(found, '2026-04-20'),
+    [...radio, 12.5].map((value) => value * 2),
+  )
 })
 
 test('a month is a twelfth of the yearly cost in the display currency', async () => {

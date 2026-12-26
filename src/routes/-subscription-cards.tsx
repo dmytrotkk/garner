@@ -1,28 +1,30 @@
-import type { LinkProps } from '@tanstack/react-router'
 import { useState } from 'react'
 import { dayMonth, month, monthName, percent, plural } from '../core/format.ts'
 import { monthOf } from '../data/schema.ts'
-import type { Currency } from '../data/settings.ts'
 import { yearlyOf } from '../data/subscriptions.ts'
+import { type Aim, Flow, type Graph, type Room, type Station } from '../ui/charts/flow.tsx'
+import { sumOf } from '../ui/charts/layer.ts'
 import { Pulse } from '../ui/charts/pulse.tsx'
 import { Row, Rows } from '../ui/rows.tsx'
-import type { Size } from '../ui/stat-card.tsx'
 import { BarCard } from './-bar-card.tsx'
 import {
+  beatsOf,
+  faceOf,
   Labelled,
-  spanOf,
+  linkOf,
+  monthsFor,
   timesOf,
   useCategories,
   type View,
   wholeMonths,
-  year,
 } from './-blocks.tsx'
-import type { Board, Plan } from './-board.ts'
+import { type Board, cents, type Plan } from './-board.ts'
 import { Brief } from './-brief.tsx'
+import { type Crossed, crossing, full, type Piece } from './-flow-card.tsx'
 import { MixCard } from './-mix-card.tsx'
-import { Gain, Money } from './-money.tsx'
+import { Gain, Money, useTell } from './-money.tsx'
 import { type Estimate, periodLabels } from './-subscriptions.ts'
-import { Cell, inMonth, Shell, startOf, timeOf, trailing } from './-tile.tsx'
+import { Cell, inMonth, Shell, startOf, timeOf, trailing, year } from './-tile.tsx'
 import { TrendCard } from './-trend-card.tsx'
 
 const link = { to: '/subscriptions' } as const
@@ -35,14 +37,14 @@ export const subscribed = (board: Board) => ofKind(board, 'subscription').length
 
 export const committed = (board: Board) => wholeMonths(board).some(({ fixed }) => fixed > 0)
 
-type Changed = Plan & { change: NonNullable<Plan['change']> }
+type Repriced = Plan & { change: NonNullable<Plan['change']> }
 
-const isChanged = (plan: Plan): plan is Changed => plan.change !== null
+const isRepriced = (plan: Plan): plan is Repriced => plan.change !== null
 
-const extraOf = ({ value, period, change }: Changed) => yearlyOf(value - change.from, period)
+const extraOf = ({ value, period, change }: Repriced) => yearlyOf(value - change.from, period)
 
-export const changedOf = ({ plans }: Board) =>
-  plans.filter(isChanged).sort((a, b) => Math.abs(extraOf(b)) - Math.abs(extraOf(a)))
+export const pricesOf = ({ plans }: Board) =>
+  plans.filter(isRepriced).sort((a, b) => Math.abs(extraOf(b)) - Math.abs(extraOf(a)))
 
 export function Load({ size, board }: View) {
   const categoryOf = useCategories()
@@ -73,7 +75,7 @@ export function Load({ size, board }: View) {
             hue,
             value: monthly,
             link: party.link,
-            ...(icon && { glyph: icon }),
+            glyph: icon,
           }
         })}
       />
@@ -82,7 +84,7 @@ export function Load({ size, board }: View) {
 }
 
 export function Fixed({ size, board }: View) {
-  const list = wholeMonths(board).slice(-spanOf(size))
+  const list = wholeMonths(board).slice(-monthsFor(size))
   return (
     <Cell size={size}>
       <BarCard
@@ -118,52 +120,165 @@ export function Fixed({ size, board }: View) {
   )
 }
 
-type EstimateProps = { estimate: Estimate; currency: Currency; size: Size; link?: LinkProps }
+export const estimating = (estimate: Estimate | null): estimate is Estimate =>
+  (estimate?.months.slice(-monthsFor('small')) ?? []).some(({ value }) => value > 0)
 
-export function EstimateCard({ estimate: { months, next }, currency, size, link }: EstimateProps) {
-  const shown = months.slice(-spanOf(size))
-  const values = shown.map(({ value }) => value)
+export function Estimated({ size, board: { estimate, currency } }: View) {
+  if (!estimating(estimate)) return null
+  const { months, next } = estimate
+  const shown = months.slice(-monthsFor(size))
   const named = ({ key }: { key: string }) => monthName(startOf(key))
   const current = months.at(-1)
   return (
-    <TrendCard
-      title="Subscriptions by month"
-      {...(link && { link })}
-      size={size}
-      currency={currency}
-      times={[...shown, next].map(({ key }) => startOf(key))}
-      layers={[{ key: 'subscriptions', hue: 'purple', values }]}
-      ahead={[next.value]}
-      caption={(time) =>
-        time === null ? (
+    <Cell size={size}>
+      <TrendCard
+        title="Subscriptions by month"
+        link={link}
+        size={size}
+        currency={currency}
+        times={[...shown, next].map(({ key }) => startOf(key))}
+        layers={[{ key: 'subscriptions', hue: 'purple', values: shown.map(({ value }) => value) }]}
+        ahead={[next.value]}
+        caption={(time) =>
+          time === null ? (
+            <>
+              in {current && named(current)},{' '}
+              {current && cents(current.value) === cents(next.value) ? (
+                'the same'
+              ) : (
+                <Money value={{ amount: next.value, currency }} />
+              )}{' '}
+              in {named(next)}
+            </>
+          ) : (
+            month(time)
+          )
+        }
+      />
+    </Cell>
+  )
+}
+
+export function Checked({ size, board, nth }: View) {
+  const { checks, through, currency } = board
+  const categoryOf = useCategories()
+  const [at, setAt] = useState<number | null>(null)
+  const check = checks[nth]
+  if (!check) return null
+  const { party, categoryId, charges } = check
+  const beats = beatsOf(through, charges)
+  const beat = at === null ? undefined : beats[at]
+  const value = <Money value={{ amount: (beat ?? check).value, currency }} />
+  const [figure, caption, lit] =
+    check.state === 'late'
+      ? [
+          `Due ${dayMonth(timeOf(check.due))}`,
           <>
-            in {current && named(current)}, <Money value={{ amount: next.value, currency }} /> in{' '}
-            {named(next)}
-          </>
-        ) : (
-          month(time)
-        )
+            {check.varies && 'about '}
+            {value} not seen yet
+          </>,
+          0,
+        ]
+      : [
+          value,
+          'paid after cancelling',
+          beats.filter(({ key }) => key >= check.from.slice(0, 7)).length,
+        ]
+  return (
+    <Shell
+      size={size}
+      title={party.name}
+      link={party.link}
+      waiting
+      figure={beat ? value : figure}
+      caption={beat ? `in ${monthName(startOf(beat.key))}` : caption}
+    >
+      {beats.some(({ value }) => value > 0) && (
+        <div className="mt-auto">
+          <Pulse
+            label={`${party.name} by month`}
+            hue={categoryOf(categoryId).hue}
+            beats={beats}
+            lit={lit}
+            at={at}
+            onAt={setAt}
+            link={() => party.link}
+          />
+        </div>
+      )}
+    </Shell>
+  )
+}
+
+export const several = (board: Board) => ofKind(board, 'subscription').length > 3
+
+const hub: Station = {
+  key: 'hub',
+  label: 'Subscriptions',
+  hue: 'purple',
+  link,
+  quiet: true,
+}
+
+function fanned(paid: readonly Crossed[], { width, rows }: Room): Graph {
+  const {
+    columns: [kinds, payees],
+    streams,
+  } = crossing(paid, { rows, entries: rows }, link)
+  const named = payees.length < paid.length ? payees.slice(0, -1) : payees
+  const placed = [
+    ...kinds.flatMap((kind) =>
+      named.filter(({ key }) => streams.some(({ from, to }) => from === kind.key && to === key)),
+    ),
+    ...payees.slice(named.length),
+  ]
+  const fed = (pieces: readonly Piece[]) =>
+    pieces.map(({ key, value }) => ({ from: hub.key, to: key, value }))
+  return width >= full && kinds.length > 1
+    ? { columns: [[hub], kinds, placed], streams: [...fed(kinds), ...streams] }
+    : { columns: [[hub], placed], streams: fed(placed) }
+}
+
+export function Paid({ size, board }: View) {
+  const { currency } = board
+  const categoryOf = useCategories()
+  const tell = useTell(currency)
+  const [at, setAt] = useState<Aim | null>(null)
+  const paid = ofKind(board, 'subscription').map(({ key, party, categoryId, monthly }) => {
+    const kind = { key: categoryId, ...categoryOf(categoryId) }
+    return {
+      from: kind,
+      to: { key, name: party.name, link: party.link, hue: kind.hue },
+      value: monthly * year,
+    }
+  })
+  const total = sumOf(paid)
+  return (
+    <Shell
+      size={size}
+      title="What you pay for"
+      link={link}
+      figure={<Money value={{ amount: at?.value ?? total, currency }} live={at === null} />}
+      caption={at ? `${at.label}, ${percent(at.value / total)}` : "a year at today's prices"}
+      behind={
+        <Flow
+          label="What you pay for"
+          clear={{ start: 96, end: 16, across: 144 }}
+          dense
+          graph={(room) => fanned(paid, room)}
+          format={(value) => tell?.(value, 'rough') ?? ''}
+          at={at}
+          onAt={setAt}
+        />
       }
     />
   )
 }
 
-export const estimating = (estimate: Estimate | null): estimate is Estimate =>
-  (estimate?.months.slice(-spanOf('small')) ?? []).some(({ value }) => value > 0)
+type PriceRowProps = { board: Board; plan: Repriced }
 
-export function Estimated({ size, board: { estimate, currency } }: View) {
-  return (
-    estimating(estimate) && (
-      <Cell size={size}>
-        <EstimateCard estimate={estimate} currency={currency} size={size} link={link} />
-      </Cell>
-    )
-  )
-}
-
-type PriceRowProps = Pick<Board, 'through' | 'currency'> & { plan: Changed }
-
-function PriceRow({ plan, through, currency }: PriceRowProps) {
+function PriceRow({ board, plan }: PriceRowProps) {
+  const { through, currency } = board
   const { party, categoryId, period, value, change } = plan
   const [at, setAt] = useState<number | null>(null)
   const category = useCategories()(categoryId)
@@ -173,10 +288,10 @@ function PriceRow({ plan, through, currency }: PriceRowProps) {
   const paid = at === null ? undefined : paidIn(at)
   return (
     <Row
-      link={party.link}
+      link={linkOf(board, party)}
       name={party.name}
-      lead={<Labelled category={category} />}
-      leadLink={{ ...category.link, 'aria-label': category.name }}
+      lead={<Labelled category={faceOf(board, category, party)} />}
+      {...(category.icon && { leadLink: { ...category.link, 'aria-label': category.name } })}
       note={periodLabels[period]}
       chart={
         <Pulse
@@ -186,7 +301,7 @@ function PriceRow({ plan, through, currency }: PriceRowProps) {
           lit={months.filter((key) => key >= change.day.slice(0, 7)).length}
           at={at}
           onAt={setAt}
-          link={() => party.link}
+          link={() => linkOf(board, party)}
         />
       }
       value={<Money value={{ amount: paid?.value ?? value, currency }} />}
@@ -206,7 +321,7 @@ function PriceRow({ plan, through, currency }: PriceRowProps) {
 export function Prices({ size, board }: View) {
   const categoryOf = useCategories()
   const { currency } = board
-  const changed = changedOf(board)
+  const changed = pricesOf(board)
   const yearly = changed.reduce((sum, plan) => sum + extraOf(plan), 0)
   const card = { size, title: 'Price changes', link }
   const extra = <Gain amount={yearly} currency={currency} />
@@ -218,18 +333,31 @@ export function Prices({ size, board }: View) {
           items={rows.map((plan) => ({
             key: plan.key,
             name: plan.party.name,
-            link: plan.party.link,
-            lead: <Labelled category={categoryOf(plan.categoryId)} size="sm" />,
+            link: linkOf(board, plan.party),
+            lead: (
+              <Labelled
+                category={faceOf(board, categoryOf(plan.categoryId), plan.party)}
+                size="sm"
+              />
+            ),
             aside: <Gain amount={extraOf(plan)} currency={currency} />,
           }))}
         />
       </div>
     </Shell>
   ) : (
-    <Shell {...card} aside={<span>{extra} a year</span>}>
+    <Shell
+      {...card}
+      aside={
+        <span>
+          {extra} a year
+          {changed.length > rows.length && `, from ${plural(changed.length, 'change')}`}
+        </span>
+      }
+    >
       <Rows>
         {rows.map((plan) => (
-          <PriceRow key={plan.key} plan={plan} {...board} />
+          <PriceRow key={plan.key} board={board} plan={plan} />
         ))}
       </Rows>
     </Shell>

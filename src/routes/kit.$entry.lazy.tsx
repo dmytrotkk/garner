@@ -20,6 +20,7 @@ import { Page, Section } from '../ui/page.tsx'
 import { Table } from '../ui/table.tsx'
 import { Tooltip } from '../ui/tooltip.tsx'
 import type { Entry } from './-kit.tsx'
+import { KitBrand } from './-kit-brand.tsx'
 import { KitCertificate } from './-kit-certificate.tsx'
 import { KitChartStyle } from './-kit-charts.tsx'
 import { KitCheque } from './-kit-cheque.tsx'
@@ -234,6 +235,7 @@ function Tables() {
 }
 
 const pages: Record<Entry['id'], ComponentType> = {
+  brand: KitBrand,
   hues: KitHues,
   numbers: KitNumbers,
   type: Type,

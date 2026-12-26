@@ -123,7 +123,7 @@ function Lines() {
               title="Spending"
               times={timesOf(past)}
               layers={spending(past)}
-              {...usually(past, ({ out }) => out)}
+              usual={usually(past, ({ out }) => out)}
               running
               opens={opens}
               action={action}

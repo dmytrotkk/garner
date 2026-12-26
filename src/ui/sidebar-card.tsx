@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
-import type { Hue } from './hues.ts'
 
 type Props = {
-  hue: Hue
-  mark: ReactNode
+  face: { mark: ReactNode } | { picture: string }
   title: string
   caption: string
   failed: boolean
@@ -11,17 +9,21 @@ type Props = {
   progress?: number
 }
 
-export function SidebarCard({ hue, mark, title, caption, failed, action, progress }: Props) {
+export function SidebarCard({ face, title, caption, failed, action, progress }: Props) {
   return (
     <div className="sidebar-card flex flex-col gap-2 rounded-sheet bg-fill p-2">
       <div className="flex gap-2.5">
-        <span
-          data-tile
-          data-hue={hue}
-          className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-tile bg-tile-solid **:data-icon:size-4.5"
-        >
-          {mark}
-        </span>
+        {'picture' in face ? (
+          <img src={face.picture} alt="" className="mt-0.5 size-8 shrink-0" />
+        ) : (
+          <span
+            data-tile
+            data-hue="blue"
+            className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-tile bg-tile-solid **:data-icon:size-4.5"
+          >
+            {face.mark}
+          </span>
+        )}
         <span role="status" className="flex min-w-0 flex-col">
           <span className="truncate font-medium text-body text-ink">{title}</span>
           <span
@@ -44,7 +46,7 @@ export function SidebarCard({ hue, mark, title, caption, failed, action, progres
       )}
       {progress !== undefined && (
         <span className="glass flex h-7 overflow-hidden rounded-glass">
-          <progress data-hue={hue} value={progress} aria-label={caption} className="size-full" />
+          <progress data-hue="blue" value={progress} aria-label={caption} className="size-full" />
         </span>
       )}
     </div>

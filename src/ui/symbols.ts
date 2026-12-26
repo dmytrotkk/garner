@@ -2,6 +2,7 @@ import {
   Add01Icon,
   Bookmark01Icon,
   BookmarkOff01Icon,
+  Calendar01Icon,
   CalendarMinus01Icon,
   Cancel01Icon,
   Copy01Icon,
@@ -31,6 +32,7 @@ export const symbols = {
   'bookmark.slash': BookmarkOff01Icon,
   'arrow.up.forward.app': SquareArrowUpRight,
   repeat: Repeat,
+  calendar: Calendar01Icon,
   'calendar.badge.minus': CalendarMinus01Icon,
 } satisfies Record<string, IconSvgElement>
 

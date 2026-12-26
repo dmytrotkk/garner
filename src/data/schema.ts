@@ -131,6 +131,15 @@ export type BillingRow = {
   source: Source
 }
 
+export type PlanType = 'subscription' | 'bill'
+
+export type LabelRow = {
+  accountId: string
+  ref: string
+  name: string | null
+  type: PlanType | null
+}
+
 type Merchant = { id: string; name: string; kind: MerchantKind; updatedAt: number }
 
 type IdentityRow = { party: string; merchantId: string | null; source: Source }
@@ -195,6 +204,7 @@ export type Schema = {
   choice: Choice
   note: Note
   billing: BillingRow
+  label: LabelRow
   merchant: Merchant
   identity: IdentityRow
   tx: TxRow
@@ -623,5 +633,15 @@ export const migrations: readonly Migration[] = [
       where billed is not null`,
     'drop table billing',
     'alter table word rename to billing',
+  ],
+  [
+    `create table label (
+      accountId text not null references account (id) on delete cascade,
+      ref text not null check (ref <> ''),
+      name text check (name <> '' and name = trim(name)),
+      type text check (type in ('subscription', 'bill')),
+      primary key (accountId, ref),
+      check (name is not null or type is not null)
+    ) strict, without rowid`,
   ],
 ]

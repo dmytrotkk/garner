@@ -1,3 +1,4 @@
+import { totalAt } from '../data/history.ts'
 import { sumAt } from '../ui/charts/layer.ts'
 import type { View } from './-blocks.tsx'
 import { type Board, coverOn, type Purse } from './-board.ts'
@@ -28,7 +29,7 @@ function Balance({ size, board, subject, accounts }: BalanceProps) {
   const since = accounts.flatMap(({ points }) => points[0]?.day ?? []).sort()[0] ?? board.today
   const days = board.points.map(({ day }) => day).filter((day) => day >= since)
   const each = accounts.map(({ key, label, link, points }): Named => {
-    const held = new Map(points.map(({ day, crypto, cash }) => [day, crypto + cash]))
+    const held = new Map(points.map((point) => [point.day, totalAt(point)]))
     return {
       key,
       name: label,

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { parseUnits } from 'viem'
 import type { Assignment, Movement } from './ledger.ts'
-import { holds, literal, parse, reading } from './query.ts'
+import { holds, inMonths, literal, parse, reading, undated } from './query.ts'
 import type { CategoryType, Day } from './schema.ts'
 
 const today: Day = '2026-10-20'
@@ -244,4 +244,21 @@ test('periods hold whole UTC days at both edges, amounts compare the size at the
   expect(sized('50 to 100', ['50', '-100', '100.01', '49.99'])).toEqual([true, true, false, false])
   expect(sized('over 50', ['50', '-50.01'])).toEqual([false, true])
   expect(sized('under 20', ['20', '19.99'])).toEqual([false, true])
+})
+
+test('a search without its period keeps every other word as it was read', () => {
+  const without = (input: string) => undated(input, today)
+  expect(without('spent groceries in march 2026')).toBe('spent "groceries"')
+  expect(without('"march" q3 2026')).toBe('"march"')
+  expect(without('spent over 50 this year')).toBe('spent over 50')
+  expect(without('last month')).toBe('')
+})
+
+test('a period is made of months from a first day to a last one or to today', () => {
+  const months = (input: string) =>
+    parse(input, today).facets.map((facet) => facet.kind === 'period' && inMonths(facet, today))
+  for (const input of ['march', 'q1', '2025', 'this month', 'since march', 'last 3 months'])
+    expect([input, months(input)]).toEqual([input, [true]])
+  for (const input of ['mar 12', 'last week', 'last 30 days', 'yesterday'])
+    expect([input, months(input)]).toEqual([input, [false]])
 })

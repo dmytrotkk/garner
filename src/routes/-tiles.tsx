@@ -5,12 +5,12 @@ import { AccountBalance, balancesOf, InstitutionBalance, institutionsOf } from '
 import { Between, crossed } from './-between-card.tsx'
 import {
   Biggest,
-  biggestOf,
   Coin,
-  coinsOf,
+  categoriesOf,
   Days,
   foreign,
   Holdings,
+  heldIn,
   Kept,
   Late,
   Latest,
@@ -23,6 +23,7 @@ import {
   Places,
   Rate,
   Spent,
+  standing,
   Transfers,
   Unsorted,
   type View,
@@ -31,22 +32,28 @@ import {
   Worth,
   wholeMonths,
 } from './-blocks.tsx'
-import { type Board, dueOf, renewalsOf } from './-board.ts'
+import { type Board, counted, dueOf, renewalsOf } from './-board.ts'
+import { Changed, lasting, Runway, shifted } from './-cash-cards.tsx'
+import { compared, Payments, Share, shared, Yearly } from './-category-cards.tsx'
 import { Activity, Asked, activityOf, Discover, OnChain, readOf } from './-chain-cards.tsx'
 import { Coming, Renewals } from './-coming-card.tsx'
 import { Fees, tolled } from './-fee-card.tsx'
 import { MoneyFlow } from './-flow-card.tsx'
+import { Amounts, amountsOf, Each, Names, namesOf, regular, steady } from './-merchant-cards.tsx'
 import { billed, Receipt, Split } from './-receipt-card.tsx'
 import { settle, sizeFor } from './-settle.ts'
 import { Accounts } from './-stack-card.tsx'
 import {
-  changedOf,
+  Checked,
   committed,
   Estimated,
   estimating,
   Fixed,
   Load,
+  Paid,
   Prices,
+  pricesOf,
+  several,
   subscribed,
 } from './-subscription-cards.tsx'
 
@@ -63,18 +70,19 @@ type Widget = {
 }
 
 const moved = ({ entries }: Board) => entries.length > 0
-const spent = ({ entries }: Board) => entries.some(({ kind }) => kind === 'spent')
+const spent = (board: Board) => counted(board).some(({ kind }) => kind !== 'fee')
+const others = ({ focus }: Board) => (focus ? 1 : 0)
 const settled = (board: Board) => wholeMonths(board).length > 0
 
 export const tiles = {
   worth: { view: Worth, sizes: every, filled: () => true },
-  spent: { view: Spent, sizes: every, filled: spent },
+  spent: { view: Spent, sizes: every, filled: (board) => spent(board) && steady(board) },
   kept: { view: Kept, sizes: every, filled: settled },
   where: {
     view: Where,
     sizes: listed,
     list: true,
-    filled: ({ months }) => [...(months.at(-1)?.categories.values() ?? [])].some((sum) => sum > 0),
+    filled: (board) => categoriesOf(board).length > others(board),
   },
   transfers: { view: Transfers, sizes: small, filled: ({ transfers }) => transfers.count > 0 },
   unsorted: { view: Unsorted, sizes: small, filled: ({ movements }) => movements.count > 0 },
@@ -83,22 +91,30 @@ export const tiles = {
   load: { view: Load, sizes: every, filled: subscribed },
   estimate: { view: Estimated, sizes: every, filled: ({ estimate }) => estimating(estimate) },
   fixed: { view: Fixed, sizes: every, filled: committed },
+  paid: { view: Paid, sizes: ['large', 'wide'], filled: several },
+  check: {
+    view: Checked,
+    sizes: ['small', 'medium'],
+    filled: ({ checks }, nth) => nth < checks.length,
+  },
   prices: {
     view: Prices,
     sizes: ['small', 'medium'],
     list: true,
-    filled: (board) => changedOf(board).length > 0,
+    filled: (board) => pricesOf(board).length > 0,
   },
   fees: { view: Fees, sizes: every, filled: tolled },
-  late: { view: Late, sizes: small, filled: ({ late }) => late !== null },
+  late: { view: Late, sizes: small, filled: ({ late }, nth) => nth < late.length },
+  changed: { view: Changed, sizes: ['large', 'wide'], filled: shifted },
+  runway: { view: Runway, sizes: every, filled: lasting },
   mix: { view: Mix, sizes: every, filled: ({ holdings }) => holdings.length > 1 },
   places: { view: Places, sizes: every, filled: ({ places }) => places.length > 1 },
   holdings: {
     view: Holdings,
     sizes: listed,
     list: true,
-    rows: (board) => coinsOf(board).length,
-    filled: (board) => coinsOf(board).length > 0,
+    rows: (board) => heldIn(board).length,
+    filled: (board) => heldIn(board).length > 0,
   },
   latest: { view: Latest, sizes: listed, list: true, filled: moved },
   flow: { view: MoneyFlow, sizes: every, filled: settled },
@@ -108,7 +124,8 @@ export const tiles = {
     view: Merchants,
     sizes: listed,
     list: true,
-    filled: (board) => merchantsOf(board).length > 0,
+    rows: (board) => (board.focus?.on === 'category' ? merchantsOf(board).length : 0),
+    filled: (board) => merchantsOf(board).length > others(board),
   },
   receipt: { view: Receipt, sizes: every, filled: billed },
   split: { view: Split, sizes: ['small', 'medium', 'large'], list: true, filled: billed },
@@ -132,12 +149,25 @@ export const tiles = {
     filled: (board, nth) => nth < varied(board).length,
   },
   months: { view: Months, sizes: every, filled: spent },
-  biggest: {
-    view: Biggest,
+  yearly: { view: Yearly, sizes: every, filled: compared },
+  payments: { view: Payments, sizes: every, filled: (board) => spent(board) && regular(board) },
+  share: { view: Share, sizes: every, filled: shared },
+  each: { view: Each, sizes: every, filled: ({ focus }) => focus?.on === 'merchant' },
+  names: {
+    view: Names,
     sizes: listed,
     list: true,
-    filled: (board) => biggestOf(board).length > 0,
+    rows: (board) => namesOf(board).length,
+    filled: (board) => namesOf(board).length > 1,
   },
+  amounts: {
+    view: Amounts,
+    sizes: listed,
+    list: true,
+    rows: (board) => amountsOf(board).length,
+    filled: (board) => amountsOf(board).length > 1,
+  },
+  biggest: { view: Biggest, sizes: listed, list: true, filled: standing },
   onchain: {
     view: OnChain,
     sizes: listed,
@@ -169,20 +199,9 @@ export const home: readonly Placed[] = [
   { id: 'late', size: 'small' },
   { id: 'mix', size: 'medium' },
   { id: 'coming', size: 'large' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'account', size: 'small' },
-  { id: 'latest', size: 'medium' },
   { id: 'flow', size: 'wide' },
+  ...Array<Placed>(12).fill({ id: 'account', size: 'small' }),
+  { id: 'latest', size: 'medium' },
 ]
 
 export const all: readonly Placed[] = [
@@ -199,6 +218,7 @@ export const all: readonly Placed[] = [
   { id: 'balance', size: 'medium' },
   { id: 'coming', size: 'large' },
   { id: 'load', size: 'medium' },
+  { id: 'check', size: 'small' },
   { id: 'estimate', size: 'medium' },
   { id: 'prices', size: 'medium' },
   { id: 'places', size: 'medium' },
@@ -207,6 +227,7 @@ export const all: readonly Placed[] = [
   { id: 'renewals', size: 'large' },
   { id: 'fees', size: 'medium' },
   { id: 'flow', size: 'wide' },
+  { id: 'paid', size: 'wide' },
   { id: 'accounts', size: 'large' },
   { id: 'receipt', size: 'large' },
   { id: 'split', size: 'large' },
@@ -219,6 +240,10 @@ export const all: readonly Placed[] = [
   { id: 'coin', size: 'medium' },
   { id: 'category', size: 'small' },
   { id: 'rate', size: 'small' },
+  { id: 'changed', size: 'large' },
+  { id: 'runway', size: 'medium' },
+  { id: 'yearly', size: 'small' },
+  { id: 'payments', size: 'small' },
   { id: 'discover', size: 'small' },
   { id: 'asked', size: 'small' },
   { id: 'onchain', size: 'medium' },
@@ -228,30 +253,82 @@ export const all: readonly Placed[] = [
 export const crypto: readonly Placed[] = [
   { id: 'worth', size: 'wide', pinned: true },
   { id: 'holdings', size: 'large' },
-  { id: 'coin', size: 'small' },
-  { id: 'coin', size: 'small' },
-  { id: 'coin', size: 'small' },
-  { id: 'coin', size: 'small' },
-  { id: 'coin', size: 'small' },
-  { id: 'coin', size: 'small' },
-  { id: 'coin', size: 'small' },
-  { id: 'coin', size: 'small' },
+  ...Array<Placed>(8).fill({ id: 'coin', size: 'small' }),
   { id: 'discover', size: 'small' },
   { id: 'asked', size: 'small' },
   { id: 'onchain', size: 'medium' },
   { id: 'activity', size: 'medium' },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
-  { id: 'account', size: 'medium', pinned: true },
+  ...Array<Placed>(12).fill({ id: 'account', size: 'medium', pinned: true }),
+]
+
+export const fiat: readonly Placed[] = [
+  { id: 'worth', size: 'large', pinned: true },
+  { id: 'changed', size: 'large' },
+  { id: 'flow', size: 'wide', pinned: true },
+  { id: 'runway', size: 'medium' },
+  { id: 'kept', size: 'medium' },
+  ...Array<Placed>(4).fill({ id: 'late', size: 'small' }),
+  { id: 'between', size: 'large' },
+  { id: 'coming', size: 'medium' },
+  { id: 'fees', size: 'medium' },
+  { id: 'holdings', size: 'large' },
+  ...Array<Placed>(12).fill({ id: 'account', size: 'medium', pinned: true }),
+]
+
+export const recurring: readonly Placed[] = [
+  { id: 'estimate', size: 'medium' },
+  ...Array<Placed>(4).fill({ id: 'check', size: 'small' }),
+  { id: 'paid', size: 'wide' },
+  { id: 'coming', size: 'medium' },
+  { id: 'renewals', size: 'large' },
+  { id: 'prices', size: 'medium' },
+]
+
+const everything: readonly Placed[] = [
+  { id: 'kept', size: 'large' },
+  { id: 'days', size: 'medium' },
+  { id: 'unsorted', size: 'small' },
+  { id: 'transfers', size: 'small' },
+]
+
+const oneMonth: readonly Placed[] = [
+  { id: 'spent', size: 'large' },
+  { id: 'where', size: 'medium' },
+  { id: 'merchants', size: 'medium' },
+]
+
+const longer: readonly Placed[] = [
+  { id: 'months', size: 'large' },
+  { id: 'days', size: 'medium' },
+  { id: 'merchants', size: 'medium' },
+]
+
+export const resultsOf = ({ focus, through }: Board) =>
+  !focus ? everything : focus.from.slice(0, 7) === through.slice(0, 7) ? oneMonth : longer
+
+export const category: readonly Placed[] = [
+  { id: 'months', size: 'large' },
+  { id: 'spent', size: 'medium' },
+  { id: 'yearly', size: 'small' },
+  { id: 'payments', size: 'small' },
+  { id: 'merchants', size: 'large' },
+  { id: 'share', size: 'medium' },
+  { id: 'biggest', size: 'medium' },
+  { id: 'days', size: 'medium' },
+  { id: 'coming', size: 'medium' },
+]
+
+export const merchant: readonly Placed[] = [
+  { id: 'months', size: 'large' },
+  { id: 'each', size: 'large' },
+  { id: 'spent', size: 'medium' },
+  { id: 'yearly', size: 'small' },
+  { id: 'payments', size: 'small' },
+  { id: 'names', size: 'large' },
+  { id: 'amounts', size: 'large' },
+  { id: 'share', size: 'medium' },
+  { id: 'coming', size: 'medium' },
+  { id: 'prices', size: 'medium' },
 ]
 
 type Shown = { id: TileId; size: Size; nth?: number }
@@ -269,6 +346,7 @@ export const tilesOf = (board: Board, layout: readonly Placed[]): readonly Shown
   )
 
 export function Tiles({ layout, board }: { layout: readonly Shown[]; board: Board }) {
+  if (!layout.length) return null
   return (
     <div className="@container">
       <div className="tiles">

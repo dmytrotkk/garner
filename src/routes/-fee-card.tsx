@@ -6,11 +6,11 @@ import { sumOf } from '../ui/charts/layer.ts'
 import type { Hue } from '../ui/hues.ts'
 import { Rows } from '../ui/rows.tsx'
 import { Tile } from '../ui/tile.tsx'
-import { beatsOf, MonthRow, moneyIn, timesOf, type View, year } from './-blocks.tsx'
-import type { Board, Cost } from './-board.ts'
+import { beatsOf, MonthRow, moneyIn, timesOf, type View } from './-blocks.tsx'
+import { type Board, type Cost, spanned } from './-board.ts'
 import { Keys } from './-keys.tsx'
 import { Money, useTell } from './-money.tsx'
-import { find, inMonth, Shell, spanOf, startOf } from './-tile.tsx'
+import { find, inMonth, Shell, spanOf, startOf, year } from './-tile.tsx'
 
 type Kind = Cost['kind']
 
@@ -35,7 +35,7 @@ export function Fees({ size, board }: View) {
   const list = months.slice(-year)
   const costs = recentOf(board)
   const total = sumOf(costs)
-  const within = `in ${plural(list.length, 'month')}`
+  const within = spanned(months)
   const money = moneyIn(currency)
   const span = spanOf(list[0]?.key ?? '', list.at(-1)?.key ?? '')
   const opens = (query: string) => find(`${query} ${span}`)
@@ -67,7 +67,7 @@ export function Fees({ size, board }: View) {
                     leadLink={{ ...source.home, 'aria-label': source.place }}
                     note={[...new Set(own.map((cost) => cost.source.place))].join(', ')}
                     hue={kinds[kind].hue}
-                    beats={beatsOf(through, own, 1)}
+                    beats={beatsOf(through, own)}
                     currency={currency}
                     detail={plural(own.length, 'time')}
                     value={money(sumOf(own))}

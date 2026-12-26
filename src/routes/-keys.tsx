@@ -1,7 +1,7 @@
 import type { LinkProps } from '@tanstack/react-router'
 import { type MoneyFormat, percent } from '../core/format.ts'
 import type { Currency } from '../data/settings.ts'
-import { type Layer, tint, tone } from '../ui/charts/layer.ts'
+import { grossAt, type Layer, tint, tone } from '../ui/charts/layer.ts'
 import { Key } from '../ui/stat-card.tsx'
 import { Money } from './-money.tsx'
 
@@ -11,12 +11,13 @@ type Props = {
   layers: readonly Named[]
   index: number
   currency: Currency
-  total?: number
+  shares?: boolean
   format?: MoneyFormat
 }
 
-export function Keys({ layers, index, currency, total, format = 'compact' }: Props) {
+export function Keys({ layers, index, currency, shares, format = 'compact' }: Props) {
   const named = layers.filter(({ name }) => name)
+  const gross = grossAt(named, index)
   return (
     named.length > 1 && (
       <span className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-dim">
@@ -28,7 +29,9 @@ export function Keys({ layers, index, currency, total, format = 'compact' }: Pro
               <span className="text-faint">
                 <Money value={{ amount, currency }} format={format} />
               </span>
-              {total ? <span className="text-faint">{percent(amount / total)}</span> : null}
+              {shares && gross > 0 && amount >= 0 && (
+                <span className="text-faint">{percent(amount / gross)}</span>
+              )}
             </Key>
           )
         })}

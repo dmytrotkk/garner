@@ -16,7 +16,7 @@ export type Graph = {
 
 export type Aim = { key: string; label: string; value: number }
 
-type Room = { width: number; rows: number; entries: number }
+export type Room = { width: number; rows: number; entries: number }
 
 type Spot = {
   x: number
@@ -34,6 +34,7 @@ type Props = {
   label: string
   graph: (room: Room) => Graph
   clear: { start: number; end: number; across: number }
+  dense?: boolean
   format: (value: number, short: boolean) => string
   at: Aim | null
   onAt: (at: Aim | null) => void
@@ -69,7 +70,7 @@ function largest(most: number, fits: (scale: number) => boolean) {
   return scale
 }
 
-export function Flow({ label, graph, clear, format, at, onAt }: Props) {
+export function Flow({ label, graph, clear, dense, format, at, onAt }: Props) {
   const id = useId()
   const on = (aim: Aim) => ({
     onPointerEnter: () => onAt(aim),
@@ -80,7 +81,7 @@ export function Flow({ label, graph, clear, format, at, onAt }: Props) {
   return (
     <Plot<Aim> label={label} onAt={onAt}>
       {({ width, height }) => {
-        const tall = height >= roomy
+        const tall = !dense && height >= roomy
         const least = tall ? 30 : line
         const gap = tall ? 6 : 3
         const rows = Math.floor((height - clear.end - least) / (least + gap))

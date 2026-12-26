@@ -1,12 +1,13 @@
 import { type LinkProps, notFound } from '@tanstack/react-router'
-import { dayMs, sentence, short } from '../core/format.ts'
+import { dayMs, monthShort, plural, sentence, short } from '../core/format.ts'
+import type { CategoryRow, MerchantRow } from '../data/categories.ts'
 import { crawls, signedAt } from '../data/crawl.ts'
 import type { Db } from '../data/db.ts'
 import { flows, type Proposal } from '../data/flows.ts'
 import { closes, type Point, worths } from '../data/history.ts'
 import { importedAt } from '../data/imports.ts'
-import { type Movement, type Span, uncategorized } from '../data/ledger.ts'
-import { feeFlags } from '../data/query.ts'
+import { type Movement, type Span, scoped, uncategorized } from '../data/ledger.ts'
+import { feeFlags, inMonths, isMonthEnd, named, parse, undated } from '../data/query.ts'
 import { type Reading, reading } from '../data/reading.ts'
 import { type Address, type AssetId, type CanonicalId, type Day, dayOf } from '../data/schema.ts'
 import type { Currency } from '../data/settings.ts'
@@ -20,8 +21,8 @@ import {
   totalsOf,
   valuer,
 } from '../data/spending.ts'
-import { last, type Period, periods } from '../data/streams.ts'
-import { type Subscription, soon, toDay } from '../data/subscriptions.ts'
+import { last, type Period, periods, reach } from '../data/streams.ts'
+import { latest, type Subscription, soon, toDay } from '../data/subscriptions.ts'
 import type { Valued } from '../data/values.ts'
 import { sumOf } from '../ui/charts/layer.ts'
 import type { Glyph } from '../ui/glyph.tsx'
@@ -29,11 +30,12 @@ import { type Hue, hues } from '../ui/hues.ts'
 import { hueOf, type Paint } from '../ui/mesh-card.tsx'
 import type { Route } from './__root.tsx'
 import { faceOf, glyphOf } from './-institutions.tsx'
-import { recent } from './-movements.tsx'
+import { linked as merchantOf, recent } from './-movements.tsx'
 import { faint, lead, linked, readable, type Step, said, worth } from './-onchain.tsx'
-import { type Party, parties } from './-parties.ts'
-import { type Estimate, estimated, grouping, type Line } from './-subscriptions.ts'
-import { monthsIn, quoted, trailing } from './-tile.tsx'
+import { type Party, type PartyOf, parties } from './-parties.ts'
+import { matching } from './-search.tsx'
+import { type Estimate, estimated, type Groups, grouping, type Line } from './-subscriptions.ts'
+import { monthsIn, quoted, startOf, trailing, year } from './-tile.tsx'
 import type { Cover } from './-trend-card.tsx'
 
 export type Entry = Pick<Deed, 'kind' | 'categoryId' | 'value'> & {
@@ -88,9 +90,11 @@ export type Slip = Pick<Proposal, 'time' | 'arrived' | 'assetId' | 'sent' | 'rec
 
 type Loose = { key: string; party: Party; assetId: AssetId; quantity: bigint }
 
+export type DayValue = { day: Day; value: number }
+
 export type Plan = {
   key: string
-  kind: 'subscription' | 'bill'
+  kind: Line['type']
   party: Party
   categoryId: string
   period: Period
@@ -98,8 +102,12 @@ export type Plan = {
   value: number
   monthly: number
   days: readonly Day[]
-  change: { day: Day; from: number; charges: readonly { day: Day; value: number }[] } | null
+  change: { day: Day; from: number; charges: readonly DayValue[] } | null
 }
+
+export type Check = Pick<Plan, 'party' | 'categoryId' | 'value'> & {
+  charges: readonly DayValue[]
+} & ({ state: 'charged'; from: Day } | { state: 'late'; due: Day; varies: boolean })
 
 export type Due = Plan & { days: readonly [Day, ...Day[]] }
 
@@ -145,8 +153,22 @@ export type Chain =
       asked: readonly Asked[]
     }
 
+type Flow = 'spent' | 'received'
+
+export type Booked = Entry & Pick<Deed['row'], 'memo' | 'assetId' | 'quantity'> & { said: string }
+
+type Share = { id: string; value: number; party?: Party }
+
+type Page = { id: string; categoryId: string; flow: Flow; among: readonly Share[] }
+
+type Focus = { from: Day; within: string } & (
+  | { on: 'search'; query: string }
+  | (Page & { on: 'category'; query: string })
+  | (Page & { on: 'merchant'; booked: readonly Booked[] })
+)
+
 export type Board = {
-  scope: 'all' | 'crypto'
+  scope: 'all' | 'crypto' | 'cash'
   currency: Currency
   today: Day
   through: Day
@@ -157,21 +179,41 @@ export type Board = {
   places: readonly Place[]
   accounts: readonly Purse[]
   hops: readonly Hop[]
+  deals: readonly DayValue[]
   hues: Hues
   transfers: { count: number; slips: readonly Slip[] }
   movements: { count: number; latest: readonly Loose[] }
   plans: readonly Plan[]
+  checks: readonly Check[]
   estimate: Estimate | null
   fees: readonly Cost[]
-  late: Late | null
+  late: readonly Late[]
   chain: Chain
+  focus: Focus | null
 }
+
+export const pageOf = ({ focus }: Pick<Board, 'focus'>) =>
+  focus && focus.on !== 'search' ? focus : null
+
+export const flowOf = (board: Pick<Board, 'focus'>): Flow => pageOf(board)?.flow ?? 'spent'
+
+const toward = (flow: Flow, { kind, value }: Pick<Deed, 'kind' | 'value'>) =>
+  (kind === 'received') === (flow === 'received') ? (kind === 'received' ? value : -value) : 0
+
+export const counted = (board: Pick<Board, 'entries' | 'focus'>): readonly Entry[] =>
+  board.entries.flatMap((entry) => {
+    const value = toward(flowOf(board), entry)
+    return value ? [{ ...entry, value }] : []
+  })
 
 export const between = 'between'
 
 const behind = 30
-const year = 365
+export const yearDays = 365
 const opening = '03'
+
+const covers = (key: string, first: Day) =>
+  key > first.slice(0, 7) || (first.startsWith(key) && first.slice(8) <= opening)
 
 export const isLate = (through: Day, today: Day) =>
   Date.parse(today) - Date.parse(through) > behind * dayMs
@@ -180,8 +222,8 @@ export function monthsOf(
   entries: readonly Entry[],
   through: Day,
   recurring: ReadonlySet<string>,
+  first = entries[0]?.day,
 ): readonly Month[] {
-  const first = entries[0]?.day
   if (!first) return []
   const byMonth = Map.groupBy(entries, ({ day }) => day.slice(0, 7))
   return trailing(through, monthsIn(first, through)).map((key, index, all) => {
@@ -195,14 +237,16 @@ export function monthsOf(
         categories.set(categoryId, (categories.get(categoryId) ?? 0) - value)
       }
     }
-    const whole = index < all.length - 1 && (index > 0 || first.slice(8) <= opening)
+    const over = index < all.length - 1 || isMonthEnd(through)
+    const whole = over && covers(key, first)
     return { key, whole, in: came, out: went, fixed, categories }
   })
 }
 
 type Item = { id: string | null; count: number; value: number }
 
-export const cents = (value: number) => Math.round(value * 100)
+export const cents = (value: number) => Math.round(value * 100) || 0
+export const rounded = (value: number) => cents(value) / 100
 
 export function billOf(
   { key, out, categories }: Month,
@@ -231,6 +275,7 @@ type Data = Pick<
   (typeof Route)['types']['loaderData'],
   | 'rows'
   | 'words'
+  | 'labels'
   | 'context'
   | 'institutions'
   | 'holdings'
@@ -244,6 +289,7 @@ type Extra = {
   byAccount: ReadonlyMap<string, readonly Point[]>
   byCoin: ReadonlyMap<CanonicalId, readonly Point[]>
   unknown: ReadonlyMap<string, readonly Span[]>
+  unknownCash: ReadonlyMap<string, readonly Span[]>
   closes: ReadonlyMap<CanonicalId, readonly number[]>
   imported: ReadonlyMap<string | null, number>
 }
@@ -258,12 +304,12 @@ function lateOf(
   institutions: Data['institutions'],
   imported: Extra['imported'],
   today: Day,
-) {
+): readonly Late[] {
   const seen = new Map<string, number>()
   for (const row of rows)
     if (isCash(row.assetId))
       seen.set(row.accountId, Math.max(seen.get(row.accountId) ?? 0, row.time))
-  const [most] = institutions
+  return institutions
     .flatMap(({ id, name, fiat, accounts }) => {
       const newest = Math.max(...accounts.map((account) => seen.get(account.id) ?? 0))
       const known = Math.max(newest, imported.get(id) ?? 0)
@@ -272,24 +318,19 @@ function lateOf(
         : []
     })
     .sort((a, b) => Math.abs(b.fiat) - Math.abs(a.fiat))
-  return (
-    most && {
-      name: most.name,
-      through: most.through,
-      link: {
-        to: '/institutions/$institutionId',
-        params: { institutionId: most.id },
-      } satisfies LinkProps,
-    }
-  )
+    .map(({ id, name, through }) => ({
+      name,
+      through,
+      link: { to: '/institutions/$institutionId', params: { institutionId: id } },
+    }))
 }
 
 type Priced = Pick<Held, 'id' | 'symbol' | 'amount'> & { value: number | null }
 
 const heldBy =
-  ({ closes, byCoin }: Pick<Extra, 'closes' | 'byCoin'>) =>
+  ({ closes, byCoin }: Pick<Extra, 'closes' | 'byCoin'>, counts = (value: number) => value > 0) =>
   ({ id, symbol, amount, value }: Priced): readonly Held[] =>
-    value !== null && value > 0
+    value !== null && counts(value)
       ? [
           {
             id,
@@ -311,7 +352,7 @@ const merged = (positions: readonly Priced[]): readonly Priced[] =>
       .map((first) => ({ ...first, amount: add('amount'), value: add('value') }))
   })
 
-function movesOf({ rows, context }: Data, partyOf: (row: Deed['row']) => Party) {
+function movesOf({ rows, context }: Data, partyOf: PartyOf) {
   const worth = valuer(context)
   const all = rows
     .toSorted((a, b) => a.time - b.time)
@@ -343,7 +384,7 @@ const prefixed = (institution: string, account: string) =>
 function accountsOf(
   data: Data,
   { byAccount, unknown, closes }: Pick<Extra, 'byAccount' | 'unknown' | 'closes'>,
-  partyOf: (row: Deed['row']) => Party,
+  partyOf: PartyOf,
 ): readonly Purse[] {
   const { rows, context, institutions, byCategory } = data
   const moves = movesOf(data, partyOf)
@@ -385,34 +426,44 @@ function accountsOf(
     .sort((a, b) => b.value - a.value)
 }
 
-const changeOf = ({ price, charges, value }: Subscription, today: Day): Plan['change'] => {
-  if (price.state !== 'stepped' || !value) return null
-  const [, ...changes] = price.steps
+const paidBy = ({ price, charges }: Subscription, value: number): readonly DayValue[] =>
+  charges.map(({ day, amount }) => ({
+    day: toDay(day),
+    value: (value * Number(amount)) / Number(latest(price)),
+  }))
+
+type Steps = Extract<Subscription['price'], { state: 'stepped' }>['steps']
+
+export const yearAgo = (steps: Steps, today: Day) => {
+  const [, ...changes] = steps
   const before =
-    price.steps[changes.findIndex(({ day }) => Date.parse(today) - Date.parse(day) <= year * dayMs)]
+    steps[changes.findIndex(({ day }) => Date.parse(today) - Date.parse(day) <= yearDays * dayMs)]
+  return before?.amount === last(steps).amount ? undefined : before
+}
+
+const changeOf = (subscription: Subscription, today: Day): Plan['change'] => {
+  const { price, value } = subscription
+  if (price.state !== 'stepped' || !value) return null
+  const before = yearAgo(price.steps, today)
   const { day, amount } = last(price.steps)
-  const worth = (paid: bigint) => (value * Number(paid)) / Number(amount)
-  return before && before.amount !== amount
+  return before
     ? {
         day,
-        from: worth(before.amount),
-        charges: charges.map((charge) => ({
-          day: toDay(charge.day),
-          value: worth(charge.amount),
-        })),
+        from: (value * Number(before.amount)) / Number(amount),
+        charges: paidBy(subscription, value),
       }
     : null
 }
 
 const planOf =
   (today: Day) =>
-  ({ key, row, party, subscription, bill }: Line): Plan[] => {
+  ({ key, row, party, subscription, type }: Line): Plan[] => {
     const { period, price, value, yearly, coming } = subscription
     return value && yearly
       ? [
           {
             key,
-            kind: bill ? 'bill' : 'subscription',
+            kind: type,
             party,
             categoryId: filed(row),
             period,
@@ -425,6 +476,36 @@ const planOf =
         ]
       : []
   }
+
+const checkOf = ({ row, party, subscription }: Line): Check[] => {
+  const { life, cancelledOn, price, value } = subscription
+  if (!value) return []
+  const charges = paidBy(subscription, value)
+  const own = { party, categoryId: filed(row), charges }
+  if (cancelledOn) {
+    const end = dayOf(Date.parse(cancelledOn) + reach * dayMs)
+    const after = charges.filter(({ day }) => day > end)
+    const [first] = after
+    return first ? [{ ...own, state: 'charged', from: first.day, value: sumOf(after) }] : []
+  }
+  return life.state === 'late'
+    ? [{ ...own, state: 'late', due: life.due, varies: price.state === 'varies', value }]
+    : []
+}
+
+const rankOf = (check: Check) => (check.state === 'charged' ? -check.value : Date.parse(check.due))
+
+function plannedOf(
+  { subscriptions, bills, ended }: Groups,
+  today: Day,
+): Pick<Board, 'plans' | 'checks' | 'estimate'> {
+  const lines = [...bills, ...subscriptions]
+  return {
+    plans: lines.flatMap(planOf(today)),
+    checks: lines.flatMap(checkOf).sort((a, b) => rankOf(a) - rankOf(b)),
+    estimate: estimated({ subscriptions, ended }, today),
+  }
+}
 
 const dueBy = (plans: readonly Plan[], end: string) =>
   plans
@@ -447,10 +528,7 @@ export const monthsAhead = (today: Day) =>
 export const renewalsOf = ({ plans, today }: Planned) =>
   dueBy(plans.filter(isRare), `${monthsAhead(today).at(-1)}-31`)
 
-function costsOf(
-  { rows, context, institutions }: Data,
-  partyOf: (row: Deed['row']) => Party,
-): readonly Cost[] {
+function costsOf({ rows, context, institutions }: Data, partyOf: PartyOf): readonly Cost[] {
   const homes = new Map(
     institutions.flatMap((institution) => institution.accounts.map(({ id }) => [id, institution])),
   )
@@ -537,6 +615,9 @@ export function huesOf({ accounts, hops }: Pick<Board, 'accounts' | 'hops'>): Hu
   return { accounts: own, places: new Map(first) }
 }
 
+export const colored = ({ accounts, hues }: Pick<Board, 'accounts' | 'hues'>) =>
+  accounts.map((account) => ({ ...account, hue: hues.accounts.get(account.key) ?? 'gray' }))
+
 export const coverOn = (
   accounts: readonly Pick<Purse, 'name' | 'unknown'>[],
   days: readonly Day[],
@@ -563,25 +644,24 @@ const placeOf = (
   link: { to: '/institutions/$institutionId', params: { institutionId: institution.id } } as const,
 })
 
+function throughOf(rows: Data['rows'], now: number) {
+  const newest = rows.reduce((most, { time }) => Math.max(most, time), 0)
+  return dayOf(newest ? Math.min(newest, now) : now)
+}
+
 type Shared = Pick<
   Board,
   'currency' | 'today' | 'through' | 'points' | 'holdings' | 'accounts' | 'hops' | 'hues'
 >
 
-function sharedOf(
-  data: Data,
-  extra: Extra,
-  now: number,
-  partyOf: (row: Deed['row']) => Party,
-): Shared {
+function sharedOf(data: Data, extra: Extra, now: number, partyOf: PartyOf): Shared {
   const { rows, context, holdings } = data
-  const newest = rows.reduce((most, { time }) => Math.max(most, time), 0)
   const accounts = accountsOf(data, extra, partyOf)
   const hops = hopsOf(data)
   return {
     currency: context.currency,
     today: dayOf(now),
-    through: dayOf(newest ? Math.min(newest, now) : now),
+    through: throughOf(rows, now),
     points: extra.points,
     holdings: holdings.flatMap(heldBy(extra)),
     accounts,
@@ -590,51 +670,35 @@ function sharedOf(
   }
 }
 
-export function boardOf(data: Data, extra: Extra, now: number): Board {
-  const { rows, context, institutions, proposed } = data
-  const {
-    groups: { subscriptions: own, bills, ended },
-    partyOf,
-  } = grouping(data, now)
-  const recurring = new Set(
-    [...own, ...bills, ...ended].flatMap(({ subscription: { assetId, charges } }) =>
-      charges.map((charge) => keyOf({ ...charge, assetId })),
-    ),
-  )
-  const entries = deeds(rows, context).map(
-    ({ row, ...deed }): Entry => ({
-      ...deed,
-      key: keyOf(row),
-      day: dayOf(row.time),
-      party: partyOf(row),
-    }),
-  )
-  const shared = sharedOf(data, extra, now, partyOf)
-  const { today, through } = shared
+const entryOf =
+  (partyOf: PartyOf) =>
+  ({ row, ...deed }: Deed): Entry => ({
+    ...deed,
+    key: keyOf(row),
+    day: dayOf(row.time),
+    party: partyOf(row),
+  })
+
+function waitingOf(
+  { rows, institutions, proposed }: Data,
+  partyOf: PartyOf,
+): Pick<Board, 'transfers' | 'movements'> {
   const open = rows.filter((row) => row.kind !== 'trade').filter(uncategorized)
   const places = new Map(
     institutions.flatMap(({ name, accounts }) =>
       accounts.map((account) => [account.id, { institution: name, account: account.name }]),
     ),
   )
-  const named = (accountId: string) => {
+  const nameOf = (accountId: string) => {
     const { institution = '', account = '' } = places.get(accountId) ?? {}
     return prefixed(institution, account)
   }
   return {
-    ...shared,
-    scope: 'all',
-    entries,
-    months: monthsOf(entries, through, recurring),
-    places: institutions.flatMap((institution) => {
-      const { value, crypto, fiat } = institution
-      return value > 0 ? [placeOf(institution, crypto > fiat ? 'crypto' : 'cash', value)] : []
-    }),
     transfers: {
       count: proposed.length,
       slips: proposed
         .slice(0, 3)
-        .map((proposal) => ({ ...proposal, from: named(proposal.from), to: named(proposal.to) })),
+        .map((proposal) => ({ ...proposal, from: nameOf(proposal.from), to: nameOf(proposal.to) })),
     },
     movements: {
       count: open.length,
@@ -645,17 +709,217 @@ export function boardOf(data: Data, extra: Extra, now: number): Board {
         quantity: row.quantity,
       })),
     },
-    plans: [...bills, ...own].flatMap(planOf(today)),
-    estimate: estimated({ subscriptions: own, ended }, today),
-    fees: costsOf(data, partyOf),
-    late: lateOf(rows, institutions, extra.imported, today) ?? null,
-    chain: { state: 'none' },
   }
 }
 
-const coinsOnly = (points: readonly Point[]) => {
-  const start = points.findIndex(({ crypto }) => crypto !== 0)
-  return start < 0 ? [] : points.slice(start).map(({ day, crypto }) => ({ day, crypto, cash: 0 }))
+export function boardOf(data: Data, extra: Extra, now: number): Board {
+  const { rows, context, institutions } = data
+  const { groups, partyOf } = grouping(data, now)
+  const recurring = new Set(
+    [...groups.subscriptions, ...groups.bills, ...groups.ended].flatMap(
+      ({ subscription: { assetId, charges } }) =>
+        charges.map((charge) => keyOf({ ...charge, assetId })),
+    ),
+  )
+  const entries = deeds(rows, context).map(entryOf(partyOf))
+  const shared = sharedOf(data, extra, now, partyOf)
+  const { today, through } = shared
+  return {
+    ...bare,
+    ...shared,
+    ...waitingOf(data, partyOf),
+    entries,
+    months: monthsOf(entries, through, recurring),
+    places: institutions.flatMap((institution) => {
+      const { value, crypto, fiat } = institution
+      return value > 0 ? [placeOf(institution, crypto > fiat ? 'crypto' : 'cash', value)] : []
+    }),
+    ...plannedOf(groups, today),
+    fees: costsOf(data, partyOf),
+    late: lateOf(rows, institutions, extra.imported, today),
+  }
+}
+
+const bare = {
+  scope: 'all',
+  points: [],
+  entries: [],
+  months: [],
+  holdings: [],
+  places: [],
+  accounts: [],
+  hops: [],
+  deals: [],
+  hues: { accounts: new Map(), places: new Map() },
+  transfers: { count: 0, slips: [] },
+  movements: { count: 0, latest: [] },
+  plans: [],
+  checks: [],
+  estimate: null,
+  fees: [],
+  late: [],
+  chain: { state: 'none' },
+  focus: null,
+} satisfies Partial<Board>
+
+function narrowed(data: Data, keep: (row: Movement) => boolean, today: Day, to = today) {
+  const { groups, partyOf } = grouping(data, Date.parse(today))
+  const all = deeds(data.rows, data.context)
+  const through = throughOf(data.rows, Math.min(Date.parse(today), Date.parse(to)))
+  const entries = all
+    .filter(({ row }) => keep(row) && dayOf(row.time) <= through)
+    .map(entryOf(partyOf))
+  const board: Board = {
+    ...bare,
+    currency: data.context.currency,
+    today,
+    through,
+    entries,
+    months: monthsOf(entries, through, new Set(), all[0] && dayOf(all[0].row.time)),
+    plans: [...groups.bills, ...groups.subscriptions]
+      .filter(({ row }) => keep(row))
+      .flatMap(planOf(today)),
+  }
+  return { board, all, partyOf }
+}
+
+const deedsIn = (all: readonly Deed[], flow: Flow, from: Day, through: Day): readonly Deed[] =>
+  all.flatMap((deed) => {
+    const [day, value] = [dayOf(deed.row.time), toward(flow, deed)]
+    return value && day >= from && day <= through ? [{ ...deed, value }] : []
+  })
+
+export function recurringBoardOf(data: Data, now: number): Board {
+  const today = dayOf(now)
+  return {
+    ...bare,
+    ...plannedOf(grouping(data, now).groups, today),
+    currency: data.context.currency,
+    today,
+    through: throughOf(data.rows, now),
+  }
+}
+
+const yearTo = (through: Day) => dayOf(startOf(trailing(through, year)[0] ?? ''))
+
+export const spanned = (months: readonly Month[]) =>
+  `in ${plural(Math.min(year, months.length), 'month')}`
+
+const startedOn = (months: readonly Month[], first: Day) =>
+  months.map((month) => ({ ...month, whole: month.whole && covers(month.key, first) }))
+
+export function foundOf(data: Data, input: string, today: Day): Board | null {
+  const { words, facets } = parse(input, today)
+  if (!words.length && !facets.length) {
+    const { board, partyOf } = narrowed(data, () => true, today)
+    return { ...board, ...waitingOf(data, partyOf) }
+  }
+  const [period, ...others] = facets.filter((facet) => facet.kind === 'period')
+  if (others.length || (period && !inMonths(period, today))) return null
+  const query = undated(input, today)
+  const { rows, total } = matching(data, parse(query, today))
+  const ahead = ({ time }: Movement) => dayOf(time) > today && !(period && dayOf(time) > period.to)
+  if (total.label !== 'Spent' || rows.some(ahead)) return null
+  const found = new Set<Movement>(rows)
+  const { board } = narrowed(data, (row) => found.has(row), today, period?.to)
+  const first = board.entries[0]?.day ?? today
+  const from = period?.from ?? first
+  const since = yearTo(board.through)
+  if (!board.entries.some(({ day }) => day >= from && day >= since)) return null
+  return {
+    ...board,
+    months: startedOn(board.months, first),
+    focus: {
+      on: 'search',
+      query,
+      from,
+      within: period ? named(period) : `since ${monthShort(Date.parse(from))} ${from.slice(0, 4)}`,
+    },
+  }
+}
+
+export function categoryBoardOf(
+  data: Data,
+  { id, name, type }: Pick<CategoryRow, 'id' | 'name' | 'type'>,
+  today: Day,
+): Board | null {
+  if (type === 'transfer') return null
+  const flow = type === 'income' ? 'received' : 'spent'
+  const { board, all } = narrowed(data, (row) => filed(row) === id, today)
+  const { through, months, entries } = board
+  const from = yearTo(through)
+  if (!entries.some(({ day }) => day >= from)) return null
+  const among = Map.groupBy(deedsIn(all, flow, from, through), ({ categoryId }) => categoryId)
+  return {
+    ...board,
+    focus: {
+      on: 'category',
+      query: flow === 'spent' ? `spent ${quoted(name)}` : quoted(name),
+      from,
+      within: spanned(months),
+      id,
+      categoryId: id,
+      flow,
+      among: [...among].map(([id, own]) => ({ id, value: sumOf(own) })),
+    },
+  }
+}
+
+export function mainFlowOf(rows: Data['rows'], context: Data['context']) {
+  const all = deeds(rows, context)
+  const sum = (flow: Flow) => all.reduce((total, deed) => total + toward(flow, deed), 0)
+  const [spent, received] = [sum('spent'), sum('received')]
+  return received > Math.max(0, spent)
+    ? ({ flow: 'received', total: rounded(received) } as const)
+    : ({ flow: 'spent', total: rounded(spent) } as const)
+}
+
+const few = 3
+
+export function merchantBoardOf(
+  data: Data,
+  { id, categoryId, flow }: Pick<MerchantRow, 'id' | 'categoryId'> & { flow: Flow },
+  today: Day,
+): Board | null {
+  const { board, all, partyOf } = narrowed(data, (row) => merchantOf(row) === id, today)
+  const { through, months, entries } = board
+  const from = yearTo(through)
+  const payments = deedsIn(all, flow, from, through).filter(({ kind }) => kind !== 'fee')
+  const booked = payments
+    .filter(({ row }) => partyOf(row).key === id)
+    .map((deed): Booked => {
+      const { party: said, memo, assetId, quantity } = deed.row
+      return { ...entryOf(partyOf)(deed), said, memo, assetId, quantity }
+    })
+  const paid = booked.filter(({ value }) => value > 0)
+  if (paid.length < few || cents(sumOf(booked)) <= 0) return null
+  const among = Map.groupBy(
+    payments.filter((deed) => !categoryId || deed.categoryId === categoryId),
+    ({ row }) => partyOf(row),
+  )
+  const opened = entries.find((entry) => entry.kind !== 'fee' && toward(flow, entry) > 0)
+  const first = opened?.day ?? today
+  return {
+    ...board,
+    months: startedOn(months, first),
+    focus: {
+      on: 'merchant',
+      from,
+      within: spanned(months.filter(({ key }) => key >= first.slice(0, 7))),
+      id,
+      categoryId: categoryId ?? '',
+      flow,
+      among: [...among].map(([party, own]) => ({ id: party.key, party, value: sumOf(own) })),
+      booked,
+    },
+  }
+}
+
+const only = (kind: Place['kind'], points: readonly Point[]): readonly Point[] => {
+  const start = points.findIndex((point) => point[kind] !== 0)
+  return start < 0
+    ? []
+    : points.slice(start).map((point) => ({ ...point, crypto: 0, cash: 0, [kind]: point[kind] }))
 }
 
 export const isCoin = ({ id }: Held) => !isCash(id)
@@ -667,7 +931,7 @@ export function cryptoBoardOf(data: Data, extra: Extra, now: number): Board {
   const accounts = shared.accounts
     .flatMap((account): Purse[] => {
       const holdings = account.holdings.filter(isCoin)
-      const points = coinsOnly(account.points)
+      const points = only('crypto', account.points)
       const value = sumOf(holdings)
       return holdings.length || points.length
         ? [{ ...account, value, holdings, points, unknown: [], moves: [], print: address(account) }]
@@ -675,24 +939,70 @@ export function cryptoBoardOf(data: Data, extra: Extra, now: number): Board {
     })
     .sort((a, b) => b.value - a.value)
   return {
+    ...bare,
     ...shared,
     scope: 'crypto',
-    points: coinsOnly(shared.points),
-    entries: [],
-    months: [],
+    points: only('crypto', shared.points),
     holdings: shared.holdings.filter(isCoin),
     accounts,
     places: data.institutions.flatMap((institution) => {
       const value = sumOf(accounts.filter(({ place }) => place === institution.id))
       return value > 0 ? [placeOf(institution, 'crypto', value)] : []
     }),
-    transfers: { count: 0, slips: [] },
-    movements: { count: 0, latest: [] },
-    plans: [],
-    estimate: null,
-    fees: [],
-    late: null,
-    chain: { state: 'none' },
+  }
+}
+
+const dealsOf = ({ rows, context }: Data): Board['deals'] => {
+  const worth = valuer(context)
+  const deal = ({ accountId, ref }: Movement) => `${accountId} ${ref}`
+  const trades = rows.filter(({ kind }) => kind === 'trade').toSorted((a, b) => a.time - b.time)
+  const coined = new Set(trades.filter(({ assetId }) => !isCash(assetId)).map(deal))
+  return trades.flatMap((row) => {
+    const value = isCash(row.assetId) && worth(row.assetId, row.time)(row.quantity)
+    return value && coined.has(deal(row)) ? [{ day: dayOf(row.time), value }] : []
+  })
+}
+
+export function cashBoardOf(data: Data, extra: Extra, now: number): Board {
+  const { groups, partyOf } = grouping(data, now)
+  const shared = sharedOf(data, extra, now, partyOf)
+  const own = { ...data, rows: scoped(data.rows, { cash: true }) }
+  const through = throughOf(own.rows, now)
+  const moves = movesOf(own, partyOf)
+  const entries = deeds(own.rows, data.context).map(entryOf(partyOf))
+  const cash = new Map(
+    data.institutions.flatMap(({ accounts }) => accounts.map(({ id, fiat }) => [id, fiat])),
+  )
+  const accounts = shared.accounts
+    .map((account) => ({
+      ...account,
+      value: cash.get(account.key) ?? 0,
+      holdings: account.holdings.filter((held) => !isCoin(held)),
+      points: only('cash', account.points),
+      unknown: extra.unknownCash.get(account.key) ?? [],
+      moves: moves.get(account.key) ?? [],
+    }))
+    .filter(({ value, moves }) => value !== 0 || moves.length > 0)
+    .sort((a, b) => b.value - a.value)
+  return {
+    ...bare,
+    ...shared,
+    scope: 'cash',
+    through,
+    points: only('cash', shared.points),
+    holdings: data.holdings
+      .filter(({ id }) => isCash(id))
+      .flatMap(heldBy(extra, (value) => cents(value) !== 0)),
+    accounts,
+    hops: hopsOf(own),
+    deals: dealsOf(data),
+    entries,
+    months: monthsOf(entries, through, new Set()),
+    plans: [...groups.bills, ...groups.subscriptions]
+      .filter(({ row }) => isCash(row.assetId))
+      .flatMap(planOf(shared.today)),
+    fees: costsOf(own, partyOf),
+    late: lateOf(own.rows, data.institutions, extra.imported, shared.today),
   }
 }
 
@@ -752,7 +1062,7 @@ export async function extraOf(
   db: Db,
   parent: Promise<{ loaderData?: Pick<Data, 'context' | 'holdings'> | undefined }>,
 ): Promise<Extra> {
-  const [{ loaderData }, { points, byAccount, byCoin, unknown }, imported] = await Promise.all([
+  const [{ loaderData }, history, imported] = await Promise.all([
     parent,
     worths(db),
     importedAt(db),
@@ -761,10 +1071,7 @@ export async function extraOf(
   const ids = loaderData.holdings.map(({ id }) => id)
   const coins = ids.filter((id) => !isCash(id)).slice(0, priced)
   return {
-    points,
-    byAccount,
-    byCoin,
-    unknown,
+    ...history,
     imported,
     closes: await closes(db, [...ids.filter(isCash), ...coins], loaderData.context.currency),
   }

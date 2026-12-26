@@ -10,7 +10,7 @@ import { merchants } from '../data/merchants.ts'
 import { portfolio } from '../data/portfolio.ts'
 import { display, settings } from '../data/settings.ts'
 import { valuation } from '../data/spending.ts'
-import { words } from '../data/subscriptions.ts'
+import { labels, words } from '../data/subscriptions.ts'
 import { Button } from '../ui/button.tsx'
 import { Drop } from '../ui/drop.tsx'
 import { Icon } from '../ui/icon.tsx'
@@ -37,13 +37,14 @@ type Context = Pick<Host, 'links' | 'address' | 'handoff'> & {
 
 export const Route = createRootRouteWithContext<Context>()({
   loader: async ({ context: { db } }) => {
-    const [overview, stored, sorted, businesses, rows, said] = await Promise.all([
+    const [overview, stored, sorted, businesses, rows, said, given] = await Promise.all([
       portfolio(db),
       settings(db),
       categories(db),
       merchants(db),
       movements(db),
       words(db),
+      labels(db),
     ])
     const { movements: open, alike } = pending(rows)
     const proposed = proposals(rows)
@@ -63,6 +64,7 @@ export const Route = createRootRouteWithContext<Context>()({
       merchants: businesses,
       rows,
       words: said,
+      labels: given,
       context,
       pending: open,
       proposed,
@@ -136,7 +138,7 @@ function Shell() {
           <KitNav />
         ) : (
           <>
-            {pages.slice(0, 7).map(([to, label, icon]) => (
+            {pages.slice(0, 6).map(([to, label, icon]) => (
               <SidebarLink
                 key={to}
                 link={{ to }}

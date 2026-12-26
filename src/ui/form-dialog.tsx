@@ -80,15 +80,21 @@ export function FormDialog({
 
 type NameDialogProps = Pick<FormDialogProps, 'title' | 'action' | 'open' | 'onClose'> & {
   initial?: string
+  placeholder?: string
   onSubmit: (name: string) => Promise<void>
 }
 
-export function NameDialog({ initial, onSubmit, ...dialog }: NameDialogProps) {
+export function NameDialog({
+  initial,
+  placeholder = 'Ledger',
+  onSubmit,
+  ...dialog
+}: NameDialogProps) {
   return (
     <FormDialog {...dialog} onSubmit={(form) => onSubmit(String(form.get('name')))}>
       {(error) => (
         <Field label="Name" error={error}>
-          <Input name="name" defaultValue={initial} placeholder="Ledger" autoComplete="off" />
+          <Input name="name" defaultValue={initial} placeholder={placeholder} autoComplete="off" />
         </Field>
       )}
     </FormDialog>

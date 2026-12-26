@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { dayMonth, dayMs, month, monthShort } from '../core/format.ts'
 import { type Day, dayOf } from '../data/schema.ts'
 import { soon } from '../data/subscriptions.ts'
@@ -6,8 +6,8 @@ import { Calendar } from '../ui/charts/calendar.tsx'
 import { sumOf } from '../ui/charts/layer.ts'
 import { Track } from '../ui/charts/track.tsx'
 import { Row, Rows } from '../ui/rows.tsx'
-import { Labelled, moneyIn, useCategories, type View } from './-blocks.tsx'
-import { type Due, dueOf, monthsAhead, renewalsOf } from './-board.ts'
+import { faceOf, Labelled, linkOf, moneyIn, useCategories, type View } from './-blocks.tsx'
+import { type Due, dueOf, monthsAhead, renewalsOf, yearDays } from './-board.ts'
 import { Brief } from './-brief.tsx'
 import { useTell } from './-money.tsx'
 import { periodLabels } from './-subscriptions.ts'
@@ -20,7 +20,7 @@ type Place = { key: string; label: string; told: string }
 
 type ChargesProps = Omit<View, 'nth'> & {
   title: string
-  within: string
+  until: string
   charges: readonly Due[]
   days: number
   grid: {
@@ -30,10 +30,9 @@ type ChargesProps = Omit<View, 'nth'> & {
     places: readonly Place[]
     placeOf: (day: Day) => number
   }
-  beside?: (brief: ReactNode) => ReactNode
 }
 
-function Charges({ size, board, title, within, charges, days, grid, beside }: ChargesProps) {
+function Charges({ size, board, title, until, charges, days, grid }: ChargesProps) {
   const { today, currency } = board
   const { places, placeOf, ...frame } = grid
   const categoryOf = useCategories()
@@ -45,13 +44,16 @@ function Charges({ size, board, title, within, charges, days, grid, beside }: Ch
   const money = moneyIn(currency)
   const total = charges.reduce((sum, { value, days }) => sum + value * days.length, 0)
   const shown = charges.slice(0, listed[size])
+  const within = new Set(charges.map(({ kind }) => kind)).size > 1 ? `${until}, with bills` : until
   const brief = (
     <Brief
       items={shown.map((due) => ({
         key: due.key,
         name: due.party.name,
-        link: due.party.link,
-        lead: <Labelled category={categoryOf(due.categoryId)} size="sm" />,
+        link: linkOf(board, due.party),
+        lead: (
+          <Labelled category={faceOf(board, categoryOf(due.categoryId), due.party)} size="sm" />
+        ),
         aside: whenOf(due),
       }))}
     />
@@ -71,9 +73,9 @@ function Charges({ size, board, title, within, charges, days, grid, beside }: Ch
         return (
           <Row
             key={key}
-            link={party.link}
+            link={linkOf(board, party)}
             name={party.name}
-            lead={<Labelled category={category} />}
+            lead={<Labelled category={faceOf(board, category, party)} />}
             {...(category.icon && {
               leadLink: { ...category.link, 'aria-label': category.name },
             })}
@@ -134,15 +136,15 @@ function Charges({ size, board, title, within, charges, days, grid, beside }: Ch
       cells={places.map(({ key, label }, place) => {
         const due = on(place)
         const [first] = due
-        const category = first && categoryOf(first.categoryId)
+        const face = first && faceOf(board, categoryOf(first.categoryId), first.party)
         return {
           key,
           label,
-          mark: category
+          mark: face
             ? {
                 name: first.party.name,
-                hue: category.hue,
-                glyph: category.icon,
+                hue: face.hue,
+                glyph: face.icon,
                 count: due.length,
                 value: sumOn(place),
               }
@@ -154,7 +156,7 @@ function Charges({ size, board, title, within, charges, days, grid, beside }: Ch
       onAt={setAt}
       link={(place) => {
         const [first, second] = on(place)
-        return first && !second ? first.party.link : card.link
+        return first && !second ? linkOf(board, first.party) : card.link
       }}
     />
   )
@@ -163,7 +165,12 @@ function Charges({ size, board, title, within, charges, days, grid, beside }: Ch
     caption: at === null ? within : `${names}, ${places[at]?.told}`,
   }
   return size === 'large' ? (
-    <Shell {...card} {...header} aside={beside?.(brief)} chart={calendar} />
+    <Shell
+      {...card}
+      {...header}
+      aside={<div className="-my-0.5 -mr-2 w-44">{brief}</div>}
+      chart={calendar}
+    />
   ) : (
     <Shell
       {...card}
@@ -183,7 +190,7 @@ export function Coming({ size, board }: View) {
       size={size}
       board={board}
       title="Coming up"
-      within={`in the next ${soon} days`}
+      until={`in the next ${soon} days`}
       charges={dueOf(board)}
       days={soon + 1}
       grid={{
@@ -198,21 +205,21 @@ export function Coming({ size, board }: View) {
         }),
         placeOf: (day) => Math.max(0, (timeOf(day) - start) / dayMs),
       }}
-      beside={(brief) => <div className="-my-0.5 -mr-2 w-44">{brief}</div>}
     />
   )
 }
 
 export function Renewals({ size, board }: View) {
   const months = monthsAhead(board.today)
+  const end = months.at(-1) ?? ''
   return (
     <Charges
       size={size}
       board={board}
       title="Yearly renewals"
-      within={`through ${month(startOf(months.at(-1) ?? ''))}`}
+      until={`through ${monthShort(startOf(end))} ${end.slice(0, 4)}`}
       charges={renewalsOf(board)}
-      days={365}
+      days={yearDays}
       grid={{
         columns: 4,
         places: months.map((key) => ({

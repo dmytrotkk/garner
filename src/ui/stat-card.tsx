@@ -11,6 +11,7 @@ export type StatCardProps = {
   caption?: ReactNode
   under?: ReactNode
   aside?: ReactNode
+  waiting?: boolean
   size?: Size | undefined
   chart?: ReactNode
   behind?: ReactNode
@@ -18,7 +19,7 @@ export type StatCardProps = {
 }
 
 export function StatCard(props: StatCardProps) {
-  const { title, figure, caption, under, aside, size, chart, behind, children } = props
+  const { title, figure, caption, under, aside, waiting, size, chart, behind, children } = props
   const router = useRouter()
   const here = useLocation({ select: ({ href }) => href.split('#')[0] })
   const link = props.link && router.buildLocation(props.link).href !== here ? props.link : undefined
@@ -36,6 +37,17 @@ export function StatCard(props: StatCardProps) {
           >
             {aside}
           </div>
+        )}
+        {waiting && (
+          <svg
+            width={8}
+            height={8}
+            role="img"
+            aria-label="Needs your attention"
+            className="float-right mt-1.5 ml-3 fill-negative"
+          >
+            <circle cx={4} cy={4} r={4} />
+          </svg>
         )}
         <div className={under ? 'flex min-w-0 grow flex-col self-stretch' : 'contents'}>
           <h2 className={`flex text-dim ${link ? 'transition group-hover:text-ink' : ''}`}>

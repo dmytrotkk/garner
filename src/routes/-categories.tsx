@@ -146,6 +146,19 @@ export const hues: Record<CategoryIcon, Hue> = {
   handshake: 'brass',
 }
 
+const cool = ['cyan', 'blue', 'indigo', 'purple', 'teal'] as const
+
+export const sourceHues = (
+  categories: readonly { id: string; type: CategoryType }[],
+): ReadonlyMap<string, Hue> =>
+  new Map(
+    categories
+      .filter(({ type }) => type === 'income')
+      .map(({ id }) => id)
+      .toSorted()
+      .map((id, index) => [id, cool[index % cool.length] ?? 'cyan']),
+  )
+
 export const typeGroups: Record<CategoryType, string> = {
   expense: 'Expenses',
   income: 'Income',

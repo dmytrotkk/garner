@@ -11,6 +11,8 @@ import {
   type CategoryType,
   type Day,
   dayOf,
+  type LabelRow,
+  type PlanType,
   q,
   type Source,
 } from './schema.ts'
@@ -70,6 +72,8 @@ export type Subscription = {
 }
 
 type Words = ReadonlyMap<string, Word>
+type Label = Pick<LabelRow, 'name' | 'type'>
+type Labels = ReadonlyMap<string, Label>
 type Types = ReadonlyMap<string, CategoryType>
 type Business = { id: string; name: string; kind: MerchantKind }
 
@@ -92,6 +96,9 @@ const told = (rows: readonly BillingRow[]): Words =>
   new Map(rows.map((row) => [keyOf(row), wordOf(row)]))
 
 export const words = async (db: Db) => told(await db.read(stored))
+
+export const labels = async (db: Db): Promise<Labels> =>
+  new Map((await db.read(q.selectFrom('label').selectAll())).map((row) => [keyOf(row), row]))
 
 export const payable = (row: Movement): row is Assignable =>
   row.kind !== 'trade' && row.party !== '' && row.quantity < 0n && !paired(row)
@@ -265,13 +272,15 @@ export function subscriptions(
   })
 }
 
-type Group = 'subscription' | 'bill' | 'ended' | 'once'
+type Group = PlanType | 'ended' | 'once'
 
 export type Plan = {
   key: string
   row: Assignable
   subscription: Subscription
-  bill: boolean
+  name: string | null
+  guess: PlanType
+  type: PlanType
   group: Group
 }
 
@@ -285,28 +294,35 @@ const billers: ReadonlySet<MerchantKind> = new Set([
   'school',
 ])
 
-const groupOf = (bill: boolean, { life }: Subscription): Group =>
+const groupOf = (type: PlanType, { life }: Subscription): Group =>
   life.state === 'once'
     ? 'once'
     : life.state === 'ended' || life.state === 'cancelled'
       ? 'ended'
-      : bill
-        ? 'bill'
-        : 'subscription'
+      : type
+
+function labelOf(charges: readonly MovementKey[], labels: Labels): Label {
+  const own = charges.flatMap((charge) => labels.get(keyOf(charge)) ?? [])
+  return {
+    name: own.findLast(({ name }) => name)?.name ?? null,
+    type: own.findLast(({ type }) => type)?.type ?? null,
+  }
+}
 
 export function plans(
   rows: readonly Movement[],
   words: Words,
+  labels: Labels,
   context: Valuation,
   merchants: readonly Business[],
   now = Date.now(),
   kept?: Kept,
 ): Plan[] {
   const kinds = new Map(merchants.map(({ id, kind }) => [id, kind]))
-  const billOf = ({ identity }: Assignable) => {
-    if (identity.state === 'open') return false
+  const guessOf = ({ identity }: Assignable): PlanType => {
+    if (identity.state === 'open') return 'subscription'
     const kind = identity.state === 'linked' && kinds.get(identity.merchantId)
-    return !kind || billers.has(kind)
+    return !kind || billers.has(kind) ? 'bill' : 'subscription'
   }
   const found = subscriptions(rows, words, context, now, kept)
   const byCharge = new Map(found.map((each) => [keyOf(last(each.charges)), each]))
@@ -314,9 +330,34 @@ export function plans(
     const key = keyOf(row)
     const subscription = byCharge.get(key)
     if (row.kind === 'trade' || !subscription) return []
-    const bill = billOf(row)
-    return [{ key, row, subscription, bill, group: groupOf(bill, subscription) }]
+    const guess = guessOf(row)
+    const { name, type: chosen } = labelOf(subscription.charges, labels)
+    const type = chosen ?? guess
+    return [{ key, row, subscription, name, guess, type, group: groupOf(type, subscription) }]
   })
+}
+
+function relabel(charges: readonly MovementKey[], held: Labels, change: Partial<Label> = {}) {
+  const next = { ...labelOf(charges, held), ...change }
+  return charges.map(({ accountId, ref }) =>
+    next.name || next.type
+      ? q
+          .insertInto('label')
+          .values({ accountId, ref, ...next })
+          .onConflict((oc) => oc.columns(['accountId', 'ref']).doUpdateSet(next))
+      : q.deleteFrom('label').where('accountId', '=', accountId).where('ref', '=', ref),
+  )
+}
+
+export const renamePlan = async (db: Db, { subscription }: Plan, name: string) =>
+  db.write(...relabel(subscription.charges, await labels(db), { name: name.trim() || null }))
+
+export const otherType = ({ type }: Plan): PlanType => (type === 'bill' ? 'subscription' : 'bill')
+
+export async function movePlan(db: Db, plan: Plan) {
+  const type = otherType(plan)
+  const change = { type: type === plan.guess ? null : type }
+  await db.write(...relabel(plan.subscription.charges, await labels(db), change))
 }
 
 type Unsettled = { row: Assignable; charge: Charge }
@@ -422,7 +463,7 @@ export async function say(
   key: MovementKey,
   word: UserWord | null,
 ): Promise<Said> {
-  const [said, list] = await Promise.all([db.read(stored), categories(db)])
+  const [said, list, given] = await Promise.all([db.read(stored), categories(db), labels(db)])
   const types = new Map(list.map(({ id, type }) => [id, type]))
   const near = [...payees(rows)]
     .filter((group) => group.some((row) => keyOf(row) === keyOf(key)))
@@ -445,6 +486,7 @@ export async function say(
   })
   await db.write(
     ...replaced.map(unsay),
+    ...relabel(held ?? [], given),
     ...(word
       ? [
           q
@@ -482,7 +524,11 @@ const wordOn = (
 
 export async function suggest(db: Db, answers: readonly Suggestion[], now = Date.now()) {
   const rows = await movements(db)
-  const [said, context] = await Promise.all([db.read(stored), valuation(db, rows)])
+  const [said, context, given] = await Promise.all([
+    db.read(stored),
+    valuation(db, rows),
+    labels(db),
+  ])
   const known = told(said)
   const targets = new Map(
     await Promise.all(
@@ -501,11 +547,11 @@ export async function suggest(db: Db, answers: readonly Suggestion[], now = Date
   const paidBy = new Map(
     [...payees(rows)].flatMap((paid) => paid.map((row) => [keyOf(row), paid] as const)),
   )
-  const written = new Map<string, { row: BillingRow; clears: readonly string[] }>()
+  const written = new Map<string, { row: BillingRow; charges: readonly MovementKey[] }>()
   const skipped: { id: string; reason: (typeof skips)[number] }[] = []
   const after = () => {
     const kept = [...written.values()]
-    const cleared = new Set(kept.flatMap(({ clears }) => clears))
+    const cleared = new Set(kept.flatMap(({ charges }) => charges.map(keyOf)))
     const words: Words = new Map([
       ...[...known].filter(([key, word]) => word.source === 'user' || !cleared.has(key)),
       ...kept.map(({ row }) => [keyOf(row), wordOf(row)] as const),
@@ -529,15 +575,15 @@ export async function suggest(db: Db, answers: readonly Suggestion[], now = Date
       continue
     }
     const key = keyOf(target.key)
-    const clears = (target.plan?.charges ?? [target.key]).map(keyOf)
+    const charges = target.plan?.charges ?? [target.key]
     const word = wordOn(target, answer)
     if (written.has(key)) skip('repeated')
-    else if (clears.some((each) => known.get(each)?.source === 'user')) skip('answered')
+    else if (charges.some((charge) => known.get(keyOf(charge))?.source === 'user')) skip('answered')
     else if (!word) skip('period')
     else {
       written.set(key, {
         row: { ...target.key, cancelledOn: null, ...word, source: 'ai' },
-        clears,
+        charges,
       })
       if (hidden(paidBy.get(key) ?? [])) {
         written.delete(key)
@@ -551,6 +597,7 @@ export async function suggest(db: Db, answers: readonly Suggestion[], now = Date
       ...said
         .filter((row) => row.source === 'ai' && cleared.has(keyOf(row)))
         .map((row) => unsay(row).where('source', '=', 'ai')),
+      ...[...written.values()].flatMap(({ charges }) => relabel(charges, given)),
       q
         .insertInto('billing')
         .values([...written.values()].map(({ row }) => row))

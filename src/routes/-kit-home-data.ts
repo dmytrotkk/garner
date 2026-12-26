@@ -16,6 +16,7 @@ import {
   type Board,
   between,
   type Chain,
+  type Check,
   type Cost,
   type Entry,
   type Happened,
@@ -589,6 +590,29 @@ const plans = bills.map((bill): Plan => {
   }
 })
 
+const months = monthly(1).slice(-9)
+const paying = (value: number, days: readonly Day[]) => days.map((day) => ({ day, value }))
+
+const checks: readonly Check[] = [
+  {
+    party: partyOf('Video club'),
+    categoryId: categories.fun,
+    charges: paying(11.5, months),
+    state: 'charged',
+    from: months.at(-2) ?? today,
+    value: 23,
+  },
+  {
+    party: partyOf('News app'),
+    categoryId: categories.software,
+    charges: paying(6, months.slice(0, -1)),
+    state: 'late',
+    due: months.at(-1) ?? today,
+    varies: false,
+    value: 6,
+  },
+]
+
 const estimate = estimateOf(
   bills
     .filter(({ kind }) => kind === 'subscription')
@@ -682,6 +706,7 @@ function build({ crypto, through, rows = all }: Parts): Board {
     ].sort((a, b) => b.value - a.value),
     accounts: purses,
     hops,
+    deals: [],
     hues: huesOf({ accounts: purses, hops }),
     transfers: through && crypto ? { count: 3, slips } : { count: 0, slips: [] },
     movements: through
@@ -696,12 +721,14 @@ function build({ crypto, through, rows = all }: Parts): Board {
         }
       : { count: 0, latest: [] },
     plans: through ? plans : [],
+    checks: through ? checks : [],
     estimate: through ? estimate : null,
     fees: through ? costsOf(through) : [],
     late: isLate(last, today)
-      ? { name: 'Santander', through: last, link: toKit('paper-import') }
-      : null,
+      ? [{ name: 'Santander', through: last, link: toKit('paper-import') }]
+      : [],
     chain: { state: 'none' },
+    focus: null,
   }
 }
 
@@ -853,14 +880,16 @@ const onchain: Chain = {
 }
 
 const walletsOnly = build({ crypto: true, through: null })
+const banksOnly = build({ crypto: false, through: today })
 
 const page: Board = { ...walletsOnly, scope: 'crypto', holdings: coins.map(priced) }
 
 export const samples = {
   full,
   wallets: walletsOnly,
-  banks: build({ crypto: false, through: today }),
+  banks: banksOnly,
   stale: build({ crypto: true, through: '2026-10-06' }),
   chain: { ...page, chain: onchain },
   unread: { ...page, chain: { state: 'unread' } },
+  cash: { ...banksOnly, scope: 'cash' },
 } satisfies Record<string, Board>

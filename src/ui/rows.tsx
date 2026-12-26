@@ -6,8 +6,8 @@ export function Rows({ children }: { children: ReactNode }) {
 }
 
 export type RowProps = {
-  link: LinkProps
-  name: string
+  link?: LinkProps | undefined
+  name: ReactNode
   note: ReactNode
   lead: ReactNode
   leadLink?: LinkProps & { 'aria-label': string }
@@ -18,7 +18,9 @@ export type RowProps = {
 
 export function Row({ link, name, note, lead, leadLink, chart, detail, value }: RowProps) {
   return (
-    <div className="relative col-span-full grid h-10 grid-cols-subgrid items-center rounded-control px-2 transition hover:bg-fill">
+    <div
+      className={`relative col-span-full grid h-10 grid-cols-subgrid items-center rounded-control px-2 ${link ? 'transition hover:bg-fill' : ''}`}
+    >
       {leadLink ? (
         <Link {...leadLink} className="relative z-1 rounded-tile transition hover:opacity-70">
           {lead}
@@ -27,9 +29,13 @@ export function Row({ link, name, note, lead, leadLink, chart, detail, value }: 
         lead
       )}
       <span className="col-start-2 flex min-w-0 flex-col pl-3">
-        <Link {...link} className="truncate font-medium after:absolute after:inset-0">
-          {name}
-        </Link>
+        {link ? (
+          <Link {...link} className="truncate font-medium after:absolute after:inset-0">
+            {name}
+          </Link>
+        ) : (
+          <span className="truncate font-medium">{name}</span>
+        )}
         <span className="truncate text-caption text-faint">{note}</span>
       </span>
       {chart && (

@@ -70,6 +70,7 @@ export function Asked({ size, board }: View) {
         figure={`${quantity(read.asked.length)} to confirm`}
         caption="that look like yours"
         link={confirm}
+        waiting
       >
         <div className="-mx-2 -my-1 mt-auto">
           <Brief

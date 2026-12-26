@@ -8,7 +8,7 @@ export type Spot = { x: number; y: number }
 export type Pointed<At> = {
   at?: At | null | undefined
   onAt?: ((at: At | null) => void) | undefined
-  link?: ((at: At) => LinkProps) | undefined
+  link?: ((at: At) => LinkProps | undefined) | undefined
 }
 
 const frames = {
@@ -41,6 +41,7 @@ export function Plot<At>({ label, frame = 'fill', find, at, onAt, link, children
     observer.observe(target)
     return () => observer.disconnect()
   }, [])
+  const to = at == null ? undefined : link?.(at)
   const under = ({ currentTarget, clientX, clientY }: PointerEvent) => {
     const { left, top } = currentTarget.getBoundingClientRect()
     return find?.({ x: clientX - left, y: clientY - top }, box) ?? null
@@ -65,9 +66,7 @@ export function Plot<At>({ label, frame = 'fill', find, at, onAt, link, children
           {children(box)}
         </svg>
       )}
-      {find && link && at !== null && at !== undefined && (
-        <Link {...link(at)} aria-label={label} tabIndex={-1} className="absolute inset-0" />
-      )}
+      {find && to && <Link {...to} aria-label={label} tabIndex={-1} className="absolute inset-0" />}
     </div>
   )
 }

@@ -19,7 +19,7 @@ import { menuOn } from './menu.tsx'
 const widths = {
   fill: 'min-w-24 flex-1',
   sm: 'w-20 shrink-0',
-  md: 'w-28 shrink-0',
+  md: 'w-28 min-w-20',
   lg: 'w-40 shrink-0',
 }
 

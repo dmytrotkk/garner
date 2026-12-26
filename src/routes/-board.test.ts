@@ -1,31 +1,47 @@
 import { expect, test } from 'bun:test'
 import { parseUnits } from 'viem'
 import { account, coin, held, institution, migrated, moved } from '../../host/fresh.ts'
-import { categories, categorize, pending, setRule } from '../data/categories.ts'
+import {
+  overview as assigned,
+  categories,
+  categorize,
+  pending,
+  setRule,
+} from '../data/categories.ts'
 import { include, keep, land } from '../data/crawl.ts'
 import type { Touch, Tx } from '../data/explorer.ts'
 import { proposals } from '../data/flows.ts'
 import { closes, worths } from '../data/history.ts'
-import { movements } from '../data/ledger.ts'
+import { movements, scoped } from '../data/ledger.ts'
 import { createMerchant, identify, merchants } from '../data/merchants.ts'
 import { portfolio } from '../data/portfolio.ts'
 import { parse } from '../data/query.ts'
-import { type Address, type Day, dayOf, type Hash, q } from '../data/schema.ts'
+import { type Address, type AssetId, type Day, dayOf, type Hash, q } from '../data/schema.ts'
 import { setSetting } from '../data/settings.ts'
 import { totalsOf, valuation } from '../data/spending.ts'
-import { say, words } from '../data/subscriptions.ts'
+import { labels, say, words } from '../data/subscriptions.ts'
 import { decide } from '../data/transfers.ts'
+import { sumOf } from '../ui/charts/layer.ts'
 import {
+  type Board,
   between,
   billOf,
   boardOf,
+  cashBoardOf,
+  categoryBoardOf,
   cents,
   chainedOf,
   chainOf,
+  counted,
   coverOn,
   cryptoBoardOf,
   dueOf,
+  type Entry,
+  foundOf,
+  mainFlowOf,
+  merchantBoardOf,
   monthsAhead,
+  monthsOf,
   renewalsOf,
 } from './-board.ts'
 import { matching } from './-search.tsx'
@@ -34,6 +50,16 @@ import { grouped, monthlyOf } from './-subscriptions.ts'
 const eth = coin('coingecko:ethereum', 'ETH')
 const now = Date.parse('2026-04-10T12:00:00Z')
 const wei = (amount: string) => parseUnits(amount, 18).toString()
+
+const sum = (values: readonly { value: number }[]) => cents(sumOf(values))
+const countedIn = (board: Board | null) => (board ? counted(board) : [])
+
+const traded = (day: Day, assetId: AssetId, amount: string) => ({
+  ...moved('mixed', assetId, day, wei(amount)),
+  kind: 'trade' as const,
+  ref: `trade ${day}`,
+  leg: assetId,
+})
 
 async function owned() {
   const db = await migrated()
@@ -90,20 +116,36 @@ async function owned() {
       ...overview,
       rows,
       words: await words(db),
+      labels: await labels(db),
       context,
       merchants: businesses,
       byCategory: new Map(sorted.map((category) => [category.id, category])),
       proposed: proposals(rows),
     }
     const extra = { ...history, closes: series, imported }
-    const total = (q: string) => matching(data, parse(q, dayOf(now))).total
     const { onchain } = await chainedOf(db, Promise.resolve({ loaderData: data }))
+    const { merchants: linked } = await assigned(db, rows)
     return {
       ...boardOf(data, extra, now),
       onchain: chainOf(data, onchain),
       crypto: cryptoBoardOf(data, extra, now),
+      cash: cashBoardOf(data, extra, now),
       groups: grouped(data, now),
-      total,
+      found: (q: string) => foundOf(data, q, dayOf(now)),
+      matched: (q: string) => matching(data, parse(q, dayOf(now))),
+      filed: (name: string) => {
+        const own = sorted.find((each) => each.name === name)
+        if (!own) throw new Error('no category')
+        return categoryBoardOf(data, own, dayOf(now))
+      },
+      paid: (name: string) => {
+        const own = linked.find((each) => each.name === name)
+        if (!own) throw new Error('no merchant')
+        const { flow, total } = mainFlowOf(scoped(rows, { merchantId: own.id }), context)
+        const board = merchantBoardOf(data, { ...own, flow }, dayOf(now))
+        const page = board?.focus?.on === 'merchant' ? board.focus : null
+        return { flow, total, board, page }
+      },
     }
   }
   return { db, load }
@@ -156,13 +198,91 @@ test('the crypto board keeps an institution whose debt outweighs its coins, and 
       ]),
   )
   const { places, accounts, crypto } = await load()
-  const sum = (list: readonly { value: number }[]) =>
-    list.reduce((all, { value }) => all + value, 0)
   expect(places.some(({ key }) => key === 'rev')).toBe(false)
   expect(crypto.places.find(({ key }) => key === 'rev')?.value).toBe(250)
-  expect(sum(crypto.places)).toBe(sum(crypto.accounts))
+  expect(sumOf(crypto.places)).toBe(sumOf(crypto.accounts))
   expect(accounts.find(({ key }) => key === 'past')?.print).toMatchObject({ assetId: 'fiat:USD' })
   expect(crypto.accounts.find(({ key }) => key === 'past')?.print).toBeNull()
+})
+
+test('the cash board holds only money, says what its line did, and keeps the debt and the colors', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q.insertInto('institution').values([institution('barn'), institution('owed')]),
+    q.insertInto('account').values([account('mixed', 'barn'), account('debt', 'owed')]),
+    q
+      .insertInto('entry')
+      .values([
+        moved('mixed', 'fiat:EUR', '2026-03-09', wei('500'), 'Bonus'),
+        traded('2026-03-10', 'fiat:EUR', '-400'),
+        traded('2026-03-10', eth.id, '0.2'),
+        moved('mixed', eth.id, '2026-03-11', wei('0.1'), 'Airdrop'),
+        moved('debt', 'fiat:EUR', '2026-03-12', wei('-70'), 'Garden'),
+      ]),
+  )
+  for (const { key, with: peer } of proposals(await movements(db)))
+    await decide(db, key, { state: 'paired', with: peer })
+  const { cash, hues, accounts, points } = await load()
+  const rows = scoped(await movements(db), { cash: true })
+  const totals = totalsOf(rows, await valuation(db, rows))
+  expect(cash.months.map(({ key }) => key)).toEqual(['2026-01', '2026-02', '2026-03'])
+  for (const { key, out, categories } of cash.months) {
+    expect(cents(out)).toBe(cents(totals[key]?.spent ?? -1))
+    expect(Object.fromEntries(categories)).toEqual(totals[key]?.categories ?? {})
+  }
+  expect(cash.entries.map(({ party }) => party.name)).not.toContain('Airdrop')
+  expect(cash.holdings.map(({ symbol }) => symbol)).toEqual(['EUR'])
+  expect(cash.accounts.map(({ name, value }) => [name, cents(value)])).toEqual([
+    ['Bank', 98125],
+    ['card', 19875],
+    ['barn', 12500],
+    ['owed', -8750],
+  ])
+  expect(cash.points).toEqual(points.map((point) => ({ ...point, crypto: 0 })).slice(-99))
+  expect(cash.hues).toEqual(hues)
+  const paints = new Map(accounts.map(({ key, paint }) => [key, paint]))
+  expect(cash.accounts.every(({ key, paint }) => Bun.deepEquals(paint, paints.get(key)))).toBe(true)
+  expect(cash.deals).toEqual([{ day: '2026-03-10', value: -400 }])
+  expect(sum([...cash.accounts.flatMap(({ moves }) => moves), ...cash.deals])).toBe(
+    cents(cash.points.at(-1)?.cash ?? 0),
+  )
+  expect(cash.late.map(({ name }) => name)).toEqual(['Bank', 'card', 'barn'])
+})
+
+test('the cash board prices a coin trade on its own day and leaves the gaps of coins to coins', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q.insertInto('asset').values(coin('fiat:USD', 'USD')),
+    q.insertInto('price').values([
+      { assetId: 'fiat:USD', day: '2026-01-01', usd: 1 },
+      { assetId: 'fiat:EUR', day: '2026-03-10', usd: 1 },
+    ]),
+    q.insertInto('institution').values(institution('barn')),
+    q.insertInto('account').values(account('mixed', 'barn')),
+    q
+      .insertInto('entry')
+      .values([
+        moved('mixed', 'fiat:USD', '2026-01-09', wei('5000'), 'Bonus'),
+        traded('2026-01-10', 'fiat:USD', '-1000'),
+        traded('2026-01-10', eth.id, '0.5'),
+        traded('2026-03-20', 'fiat:USD', '-100'),
+        traded('2026-03-20', eth.id, '0.1'),
+      ]),
+    q
+      .insertInto('balance')
+      .values([
+        held('mixed', eth.id, '2026-01-10', wei('0.5')),
+        held('mixed', eth.id, '2026-02-10', wei('3')),
+      ]),
+  )
+  const { accounts, cash } = await load()
+  expect(cash.deals.map(({ day, value }) => [day, cents(value)]).toSorted()).toEqual([
+    ['2026-01-10', -80000],
+    ['2026-03-20', -10000],
+  ])
+  const gaps = (list: typeof accounts) => list.find(({ key }) => key === 'mixed')?.unknown
+  expect(gaps(accounts)).toContainEqual({ from: '2026-01-10', to: '2026-02-10' })
+  expect(gaps(cash.accounts)).toEqual([{ from: '2026-03-20', to: '2026-04-10' }])
 })
 
 test('tiles add up to the months of the spending page, in the display currency, hidden fees included', async () => {
@@ -186,6 +306,180 @@ test('tiles add up to the months of the spending page, in the display currency, 
   expect(entries.map(({ party }) => party.name)).toContain('Corner')
 })
 
+test('the tiles over a search hold what the table under them lists, to its total', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q
+      .insertInto('entry')
+      .values([
+        moved('current', 'fiat:EUR', '2025-12-30', wei('-7'), 'Kiosk'),
+        moved('current', 'fiat:EUR', '2026-04-02', wei('-5'), 'Kiosk'),
+      ]),
+  )
+  const { found, matched } = await load()
+  for (const text of [
+    'spent',
+    'spent in march 2026',
+    'spent q1 2026',
+    'spent since feb 2026',
+    'spent kiosk since january 2026',
+    'spent kiosc q1 2026',
+    'spent groceries q1 2026',
+    'spent over 20 q1 2026',
+  ]) {
+    const board = found(text)
+    const { rows, total } = matched(text)
+    expect(rows.length).toBeGreaterThan(0)
+    const from = board?.focus?.from ?? ''
+    const inside = countedIn(board).filter(({ day }) => day >= from)
+    expect([text, inside.length, sum(inside)]).toEqual([text, rows.length, cents(total.amount)])
+  }
+})
+
+test('a search the tiles cannot answer keeps its four numbers', async () => {
+  const { found } = await (await owned()).load()
+  for (const text of [
+    'spent mar 4 2026',
+    'spent last week',
+    'spent january 2026 march 2026',
+    'received q1 2026',
+    'fees',
+    'spent 2024',
+    'spent nowhere',
+    'shop',
+  ])
+    expect([text, found(text)]).toEqual([text, null])
+  expect(found('')?.focus).toBeNull()
+})
+
+test('a search holding what is booked ahead keeps the four numbers', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q.insertInto('entry').values(moved('current', 'fiat:EUR', '2026-04-20', wei('-5'), 'Kiosk')),
+  )
+  const { found } = await load()
+  expect([found('spent'), found('spent this month')]).toEqual([null, null])
+  expect(found('spent march 2026')?.through).toBe('2026-03-31')
+  expect(found('spent groceries')?.through).toBe('2026-04-10')
+})
+
+test('the usual months of a search start at its first match', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q
+      .insertInto('entry')
+      .values([
+        moved('current', 'fiat:EUR', '2025-12-01', wei('-7'), 'Baker'),
+        moved('current', 'fiat:EUR', '2026-04-02', wei('-5'), 'Kiosk'),
+      ]),
+  )
+  const { found } = await load()
+  const whole = (text: string) =>
+    found(text)
+      ?.months.filter(({ whole }) => whole)
+      .map(({ key }) => key)
+  expect(whole('spent')).toEqual(['2025-12', '2026-01', '2026-02', '2026-03'])
+  expect(whole('spent kiosk')).toEqual(['2026-03'])
+})
+
+test('a payee last seen over a year ago keeps the four numbers', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q.insertInto('entry').values(moved('current', 'fiat:EUR', '2025-02-01', wei('-7'), 'Baker')),
+  )
+  const { found } = await load()
+  expect(found('spent baker')).toBeNull()
+  expect(found('spent baker q1 2025')?.months.at(-1)?.key).toBe('2025-03')
+})
+
+test('a month is whole from its last day', () => {
+  const party = { key: 'shop', name: 'Shop', words: 'shop', link: {} }
+  const entry = (day: Day): Entry => ({
+    key: day,
+    day,
+    party,
+    kind: 'spent',
+    categoryId: '',
+    value: -1,
+  })
+  const months = (through: Day) =>
+    monthsOf([entry('2026-01-02'), entry('2026-02-03')], through, new Set()).map(
+      ({ whole }) => whole,
+    )
+  expect(months('2026-02-27')).toEqual([true, false])
+  expect(months('2026-02-28')).toEqual([true, true])
+})
+
+test('a category board counts its own direction, refunds taken off, and its share of all', async () => {
+  const { filed, found } = await (await owned()).load()
+  const groceries = filed('Groceries')
+  const salary = filed('Salary')
+  expect(countedIn(groceries).map(({ value }) => value)).toEqual([40, -10])
+  expect(countedIn(salary).map(({ value }) => value)).toEqual([1000])
+  expect(groceries?.focus).toMatchObject({ on: 'category', query: 'spent "Groceries"' })
+  expect(salary?.focus).toMatchObject({ on: 'category', query: '"Salary"' })
+  if (groceries?.focus?.on !== 'category') throw new Error('not a category')
+  const { among, id } = groceries.focus
+  expect(among.find((each) => each.id === id)?.value).toBe(30)
+  expect(sum(among)).toBe(sum(countedIn(found('spent'))))
+  expect(filed('Transfers')).toBeNull()
+  expect(filed('Travel')).toBeNull()
+})
+
+test('a merchant board holds each payment of its direction, from its first month', async () => {
+  const { db, load } = await owned()
+  const spent = (day: Day, amount: string, memo: string) =>
+    moved('current', 'fiat:EUR', day, wei(amount), memo)
+  await db.write(
+    q
+      .insertInto('entry')
+      .values([
+        spent('2025-11-03', '-3', 'Kiosk'),
+        spent('2025-12-09', '2', 'Shop'),
+        spent('2026-03-10', '-12', 'Shop'),
+        spent('2026-04-01', '-12', 'Shop'),
+        spent('2026-03-20', '-30', 'Shop Online'),
+        spent('2026-02-02', '1000', 'Payroll'),
+        spent('2026-03-02', '1100', 'Payroll'),
+      ]),
+  )
+  const { id: corner } = (await merchants(db)).find(({ name }) => name === 'Corner') ?? { id: '' }
+  await identify(db, 'shop online', corner)
+  const employer = await createMerchant(db, { name: 'Acme', kind: 'employer' })
+  await identify(db, 'payroll', employer.id)
+  const kiosk = await createMerchant(db, { name: 'Kiosk', kind: 'shop' })
+  await identify(db, 'kiosk', kiosk.id)
+  const { paid, filed } = await load()
+
+  const shop = paid('Corner')
+  expect([shop.flow, shop.total]).toEqual(['spent', 82])
+  expect(shop.page?.booked.map(({ said, value }) => [said, value])).toEqual([
+    ['shop', -2],
+    ['shop', 40],
+    ['shop', -10],
+    ['shop', 12],
+    ['shop online', 30],
+    ['shop', 12],
+  ])
+  expect(countedIn(shop.board).map(({ value }) => value)).toEqual([-2, 40, -10, 12, 30, 12])
+  expect(shop.board?.months.filter(({ whole }) => whole).map(({ key }) => key)).toEqual([
+    '2026-02',
+    '2026-03',
+  ])
+  expect(shop.page?.within).toBe('in 4 months')
+  expect(shop.page?.among.map(({ party, value }) => [party?.name, value])).toEqual([['Corner', 52]])
+  const groceries = filed('Groceries')?.focus
+  expect(
+    groceries?.on === 'category' && groceries.among.find((each) => each.id === groceries.id)?.value,
+  ).toBe(52)
+
+  const work = paid('Acme')
+  expect([work.flow, work.total]).toEqual(['received', 3100])
+  expect(work.page?.booked.map(({ value }) => value)).toEqual([1000, 1000, 1100])
+
+  expect(paid('Kiosk')).toMatchObject({ flow: 'spent', total: 28, board: null })
+})
+
 test('net worth splits into crypto and cash, prices follow the display currency', async () => {
   const { load } = await owned()
   const { points, holdings, places, through } = await load()
@@ -206,8 +500,8 @@ test('waiting tiles count what their links open, and a fresh import is never lat
   expect(board.transfers.count).toBe(2)
   expect(board.transfers.slips[0]?.from).toBe('Bank current')
   expect(board.movements.count).toBe(5)
-  expect(board.late?.name).toBe('Bank')
-  expect((await load(new Map([['bank', now]]))).late?.name).toBe('card')
+  expect(board.late.map(({ name }) => name)).toEqual(['Bank', 'card'])
+  expect((await load(new Map([['bank', now]]))).late.map(({ name }) => name)).toEqual(['card'])
 })
 
 test('what waits for a category keeps what the AI was unsure of and leaves out a transfer between accounts', async () => {
@@ -355,7 +649,7 @@ test('fees count each movement once, by what they were paid for, with tax on inc
   await setRule(db, 'upkeep', category)
   for (const { key, with: peer } of proposals(await movements(db)))
     await decide(db, key, { state: 'paired', with: peer })
-  const { fees, total } = await load()
+  const { fees, matched } = await load()
   expect(
     fees.map(({ day, kind, value, source }) => [day, kind, value, source.name]).sort(),
   ).toEqual([
@@ -369,7 +663,7 @@ test('fees count each movement once, by what they were paid for, with tax on inc
     ['2026-03-07', 'charge', 7, 'Card fee'],
   ])
   for (const { source } of fees)
-    expect([source.query, total(source.query)]).toEqual([
+    expect([source.query, matched(source.query).total]).toEqual([
       source.query,
       {
         label: 'Fees',
@@ -378,8 +672,8 @@ test('fees count each movement once, by what they were paid for, with tax on inc
           .reduce((sum, { value }) => sum + value, 0),
       },
     ])
-  expect(total('fees')).toEqual({ label: 'Fees', amount: 21.5 })
-  expect(total('fees march')).toEqual({ label: 'Fees', amount: 20.5 })
+  expect(matched('fees').total).toEqual({ label: 'Fees', amount: 21.5 })
+  expect(matched('fees march').total).toEqual({ label: 'Fees', amount: 20.5 })
 })
 
 test('a fee is valued at the rate of its own day', async () => {
@@ -455,6 +749,38 @@ test('a new price is told from the one before it, a steady one is not', async ()
       },
     ],
     ['Gym', 30, null],
+  ])
+})
+
+test('a plan paid after it was cancelled or not charged when due is one to check', async () => {
+  const { db, load } = await owned()
+  await db.write(
+    q
+      .insertInto('entry')
+      .values([
+        ...paying('15', 'Paper', ['-5', '-5', '-5']),
+        ...paying('02', 'Gym', ['-30', '-30', '-30']),
+        ...paying('03', 'Radio', ['-9', '-9', '-9']),
+        ...paying('20', 'Music', ['-7', '-7', '-7']),
+        moved('current', 'fiat:EUR', '2026-04-09', wei('-3'), 'Newest'),
+      ]),
+  )
+  const rows = await movements(db)
+  for (const [ref, cancelledOn] of [
+    ['2026-03-15 Paper', '2026-01-20'],
+    ['2026-03-02 Gym', '2026-02-01'],
+  ] as const)
+    await say(
+      db,
+      rows,
+      { accountId: 'current', ref },
+      { source: 'user', billed: 'month', cancelledOn },
+    )
+  const { checks } = await load()
+  expect(checks.map(({ party, charges, categoryId, ...check }) => [party.name, check])).toEqual([
+    ['Gym', { state: 'charged', from: '2026-03-02', value: 30 }],
+    ['Paper', { state: 'charged', from: '2026-02-15', value: 10 }],
+    ['Radio', { varies: false, state: 'late', due: '2026-04-03', value: 9 }],
   ])
 })
 

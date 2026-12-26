@@ -326,7 +326,7 @@ It is in the display currency at each movement's day, shown whatever the currenc
 **Results page.** `/movements?q=` is a `Page` with no notices, like the merchant page:
 - title: the reading;
 - action: a secondary `sm` Button, Edit search, calling `refine(q)`;
-- `Summary`: the total first (Spent, Received, Net or Fees), then Movements, Average, Last seen;
+- tiles when the search is spending over whole months or with no period, or without a search (2026-12-21, `design.md`, The results page), else `Summary`: the total first (Spent, Received, Net or Fees), then Movements, Average, Last seen;
 - `Section` Movements: `Movements` with `accounts` and `open`, so no match hides in a fold, grouped by month with each month's Spent, In and Out over the matches (`totalsOf(rows, context)`), 50 at a time; under a fee flag each month shows its Fees instead, and a Fee column takes the place of Category, which says little about a fee and left no room for both in a narrow window;
 - empty: the section's line `Nothing found.`, a sentence as on every page.
 
@@ -339,9 +339,9 @@ It is in the display currency at each movement's day, shown whatever the currenc
 ## Integration
 
 Added:
-- `src/data/query.ts`: types, `parse`, `reading`, `named`, `literal`, `holds`, about 230 lines; month names from `Intl`.
-- `src/routes/-search.tsx`: movement text, `Built` and its cache, `matching`, `useFind`, about 110.
-- `src/routes/movements.tsx`: the results page, about 45, with `src/routeTree.gen.ts` regenerated.
+- `src/data/query.ts`: types, `parse`, `reading`, `named`, `literal`, `undated`, `inMonths`, `holds`, about 430 lines; month names from `Intl`.
+- `src/routes/-search.tsx`: movement text, `Built` and its cache, `matching`, `useFind`, about 190.
+- `src/routes/movements.tsx`: the results page, about 70, with `src/routeTree.gen.ts` regenerated.
 - `src/data/query.test.ts`, `src/routes/-search.test.ts`; `docs/search.md`, this design (decision 11).
 
 Changed:
@@ -395,7 +395,7 @@ Answered by Dmytro on 2026-10-21: every one as recommended.
 8. **Correcting a reading.** (a) Quotes, plus the words row, about 15 lines. (b) Quotes only. Recommended: (a).
 9. **Flags.** (a) Spent, received, uncategorized, as the month headers count them: a Loans or Transfers row is neither spent nor received, so `received simao` leaves out repayments under Loans, which `simao` counts in its Net. (b) Also refunds and to confirm. (c) As (a), `received` taking Loans, unlike the headers' In. `uncategorized` is everything without a category, so it opens what the Movements card on Home counts. The categorize notice counts the part an AI app can still answer: not what it was already unsure of, nor a payment whose text is only a number. Until 2026-12-14 the flag left out the unsure ones and counted paired transfers. Recommended: (a); `received` with a category's name gives its refunds, and Home lists what waits. Fee flags joined on 2026-12-14, on Dmytro's yes, so the Fees card on Home opens exactly the fees it counts.
 10. **Palette leads.** (a) Movement and category rows lead with their `sm` `Tile` as in the table and Categorize, a movement with neither merchant nor category with the table's empty `fill` square: `Command.icon` gains a tile form, no token. Merchants keep their kind icon: the root holds no merchant's category. (b) Plain icons, that movement taking `DashedLineCircleIcon`. Also the window field's search icon in the input. Recommended: (a) and the icon.
-11. **Order and home.** Step 28 ahead of 25 Budgets, which kept migration 16 then and takes 20 since Discovery (step 29b) and card looks (step 23v) took 16 and 17 and subscriptions (step 31) 18 and 19. The design lands as `docs/search.md`, a fifth source-of-truth doc, not split into `design.md` and `ledger.md`. Recommended: both.
+11. **Order and home.** Step 28 ahead of 25 Budgets, which kept migration 16 then and takes 21 since Discovery (step 29b), card looks (step 23v) and subscriptions (steps 31 and 51) took 16 to 20. The design lands as `docs/search.md`, a fifth source-of-truth doc, not split into `design.md` and `ledger.md`. Recommended: both.
 12. **One matcher for the palette and Categorize.** Categorize's hints rank with its keywords and a hit inside a word no longer matches; typing shows at most 5 rows per palette group, today every match. Go to rows gain keywords for what their pages hold, about 5 lines: Home money flow, transfers, confirm (routes went with its table, 2026-12-14); Categories merchants, rules; Settings currency, privacy, connect. Recommended: both, in 28a.
 13. **28d now or later.** Every `Combobox` on the same matcher, about 15 lines. Recommended: now.
 
@@ -441,7 +441,7 @@ Each step ends with `bun check` and `bun test` green, a browser pane check on th
 - **Flags that a word, a page or a column gives**: `transfers` and `income` (words those movements carry), `refunds`, `unsure`, `by ai`, `noted`, `to confirm` (Home's tile and section, the notice elsewhere), `trades`, `out`. `fees` was here too, as the category's name, until the Fees card counted fees no category holds.
 - **Dates the app never prints**: `12/05/2025`, ISO dates, weekdays, `before`, `after`, `until`, `last march`, `aug-oct`; day-first `20 oct` reads 20 in October and `oct 1-15` 15 on Oct 1, as the tests pin.
 - **Typo correction toward the vocabulary**: `marco` would read as March. **A top hit row and a fixed group order**: the first row is the best group's best row.
-- **Idle suggestions** (Spent this month, Uncategorized), **money flow, saved searches and filter tabs on the results page, the window bar field echoing its query**: worth asking once 28c is in use.
+- **Idle suggestions** (Spent this month, Uncategorized), **money flow, saved searches and filter tabs on the results page (it has tiles since 2026-12-21), the window bar field echoing its query**: worth asking once 28c is in use.
 - **Person, period and movement pages**: the results page is all three. **Recents, frecency, pins**: stored state, still Later. **Ask Garner**: waits on chat.
 - **Secondary actions, match highlighting, Esc clearing before it closes**: one key, one meaning.
 - **A month header linking to its period, the categorize notice linking to `uncategorized`**: one line each, worth asking once 28c lands.

@@ -301,21 +301,35 @@ export function parse(input: string, today: Day): Query {
 
 const alone = (span: Span) => span.kind === 'facet' && span.tokens.length === 1
 
+const textOf = (spans: readonly Span[], exact: (span: Span) => boolean) =>
+  spans
+    .map((span) => (exact(span) ? `"${span.tokens.join(' ')}"` : span.tokens.join(' ')))
+    .join(' ')
+
 export function literal(input: string, today: Day) {
   const spans = read(input, today)
   if (!spans.some(alone)) return undefined
-  return spans
-    .map((span) =>
-      span.kind === 'quoted' || alone(span) ? `"${span.tokens.join(' ')}"` : span.tokens.join(' '),
-    )
-    .join(' ')
+  return textOf(spans, (span) => span.kind === 'quoted' || alone(span))
 }
+
+export const undated = (input: string, today: Day) =>
+  textOf(
+    read(input, today).filter(
+      (span) => span.kind !== 'stop' && !(span.kind === 'facet' && span.facet.kind === 'period'),
+    ),
+    (span) => span.kind !== 'facet',
+  )
+
+export const isMonthEnd = (day: Day) => parts(dayOf(timeOf(day) + dayMs))[2] === 1
+
+export const inMonths = ({ from, to }: Period, today: Day) =>
+  from !== to && parts(from)[2] === 1 && (to >= today || isMonthEnd(to))
 
 export function named({ from, to }: Period) {
   const [fromYear, fromMonth, fromDay] = parts(from)
   const [toYear, toMonth] = parts(to)
   if (from === to) return date(timeOf(from))
-  if (fromDay !== 1 || to !== dayAt(toYear, toMonth, 0))
+  if (fromDay !== 1 || !isMonthEnd(to))
     return fromYear === toYear
       ? `${dayMonth(timeOf(from))} to ${date(timeOf(to))}`
       : `${date(timeOf(from))} to ${date(timeOf(to))}`

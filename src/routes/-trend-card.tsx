@@ -9,14 +9,19 @@ import { type Size, StatCard } from '../ui/stat-card.tsx'
 import { Keys, type Named } from './-keys.tsx'
 import { Gain, Money, useScale } from './-money.tsx'
 
-const ranges = [
+export const ranges = [
   { value: '30', label: '1M' },
   { value: '91', label: '3M' },
   { value: '365', label: '1Y' },
   { value: 'all', label: 'All' },
 ] as const
 
-type Range = (typeof ranges)[number]['value']
+export type Range = (typeof ranges)[number]['value']
+
+export const sinceIn = (times: readonly number[]) => (range: Range) =>
+  range === 'all'
+    ? 0
+    : times.findIndex((time) => time > (times.at(-1) ?? 0) - Number(range) * dayMs)
 
 const tones = { positive: 'text-positive', negative: 'text-negative', dim: 'text-dim' }
 
@@ -48,8 +53,8 @@ type Props = {
   price?: boolean
   ranged?: boolean
   size?: Size
-  link?: LinkProps
-  opens?: (time: number) => LinkProps
+  link?: LinkProps | undefined
+  opens?: (time: number) => LinkProps | undefined
   caption?: (time: number | null) => ReactNode
   action?: ReactNode
 }
@@ -59,10 +64,7 @@ export function TrendCard({ times, layers, currency = 'USD', price, ...props }: 
   const scale = useScale(currency)
   const [chosen, choose] = useState<Range>(price ? '91' : '365')
   const [at, setAt] = useState<number | null>(null)
-  const since = (range: Range) =>
-    range === 'all'
-      ? 0
-      : times.findIndex((time) => time > (times.at(-1) ?? 0) - Number(range) * dayMs)
+  const since = sinceIn(times)
   const older = since('365')
   const options = ranges.filter(({ value }) =>
     value === 'all' ? !price || older <= 0 || older > 30 : since(value) > 0,
@@ -150,7 +152,7 @@ export function TrendCard({ times, layers, currency = 'USD', price, ...props }: 
           layers={shown.filter(({ values }) => values.some((each) => each !== 0))}
           index={index}
           currency={currency}
-          total={value}
+          shares
         />
       )}
     </StatCard>

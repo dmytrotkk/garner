@@ -271,14 +271,7 @@ export function Trend(props: Props) {
                   d={`${curve(beyond)}V${height}H${x(today)}Z`}
                   className="fill-fill opacity-60"
                 />
-                <path
-                  d={curve(dotted)}
-                  fill="none"
-                  strokeWidth={1.8}
-                  strokeDasharray="0.01 4.5"
-                  strokeLinecap="round"
-                  className="stroke-faint"
-                />
+                <path d={curve(dotted)} fill="none" className="dotted-line stroke-faint" />
               </>
             )}
             <path
@@ -306,9 +299,7 @@ export function Trend(props: Props) {
                 d={line}
                 fill="none"
                 stroke={ink(last.hue)}
-                strokeWidth={1.8}
-                strokeDasharray="0.01 4.5"
-                strokeLinecap="round"
+                className="dotted-line"
                 clipPath={`url(#${id}none)`}
               />
             )}

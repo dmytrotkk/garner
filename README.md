@@ -1,59 +1,62 @@
-<p align="center"><img src="brand/icon.png" width="112" alt="Garner app icon"></p>
+<p align="center"><img src="brand/icon-shadow.png" width="144" alt="garner icon"></p>
 
-<h1 align="center">Garner</h1>
+<h1 align="center">garner</h1>
 
-<p align="center">Private, local-first personal finance for macOS.</p>
+<p align="center">private, local-first finance for macOS</p>
 
-Garner keeps your crypto, your bank accounts and where your money goes in one SQLite file on your Mac. No account, no cloud, no telemetry. Your own AI app can read and organize it through Garner's MCP server.
+garner keeps your crypto, bank accounts and spending in one SQLite file on your mac - no account, no cloud, no telemetry.
 
-> Garner is in development and has no download yet. The first signed release will come from [garner.money](https://garner.money). Until then, build it from source.
+still in development, no download yet. for now you can [build it from source](#build).
 
-## What it does
+## what it does
 
-- **Crypto.** Watch-only addresses on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche, plus holdings you type in, valued every day.
-- **Banks.** Statement exports from Revolut (English), Santander Portugal and ActivoBank join one ledger. Drop a file anywhere in the window.
-- **Spending.** Categories and merchants, spending by month, money flow between accounts and net worth over time, in USD or EUR.
-- **Transfers.** Moves between your own accounts pair up on their own, or wait for you to confirm them.
-- **Search.** One palette over accounts, merchants, categories and movements, by words, periods and amounts.
-- **Privacy mode.** Blurs every balance, for screen sharing.
+- watch-only wallets on ethereum, base, arbitrum, optimism, polygon, bnb chain and avalanche, plus holdings you type in
+- statement imports from revolut (english), santander portugal and activobank - drop the file anywhere in the window
+- categories, merchants, subscriptions and bills
+- transfers between your own accounts are matched, so they don't count as spending
+- net worth and money flow over time, in USD or EUR
+- one search for accounts, merchants and movements
+- privacy mode that blurs every balance
 
-## Your data stays on your Mac
+## your AI app
 
-Everything lives in `~/Library/Application Support/money.garner`. To value what you hold, Garner calls four public services, with no keys and no account:
+there's no AI inside. garner runs a local MCP server, so claude, chatgpt or codex can read your portfolio, sort bank movements into categories and check your subscriptions. connect them in settings and keep garner running.
 
-- PublicNode, for the balances of your addresses
-- CoinGecko, for the list of coins
-- DefiLlama, for prices and token logos
-- Frankfurter, for the ECB's exchange rates
+the model sees names and amounts. wallet addresses are masked, and bank descriptions are shared only when you ask it to categorize or check subscriptions.
 
-Discovery, which reads the on-chain history of the accounts you include, is off until you switch it on. It then sends those addresses to Routescan.
+## what leaves your mac
 
-Nothing else leaves your Mac.
+no API keys, no sign-ups. garner calls these to value what you hold:
 
-## Your AI app
+| service | gets | for |
+| --- | --- | --- |
+| publicnode | wallet addresses | balances |
+| defillama | coins you hold | prices and logos |
+| frankfurter | currencies | exchange rates |
+| coingecko | nothing of yours | list of coins |
+| routescan | addresses you include | on-chain history, off until you turn it on |
 
-Connect in Settings adds Garner to Claude Desktop, Claude Code, Codex or the ChatGPT app. Your AI app can then read your portfolio and history, sync, manage institutions and accounts, sort your bank movements into categories, and check your subscriptions against what it knows or your mail, each plan or change it finds applied at once and marked as the AI's. Addresses are masked before they reach a model, and bank descriptions reach it only when you ask it to categorize or to check your subscriptions.
+like any site, they also see your IP. the only other thing that reads your data is the AI app, if you connect one.
 
-## Build from source
+## build
 
-You need macOS 27 on Apple silicon, Xcode, [Bun](https://bun.sh) and Rust 1.90 or newer.
+needs macOS 27 on apple silicon, xcode, [bun](https://bun.sh) and [rustup](https://rustup.rs).
 
 ```sh
 bun install
-bun dev
-```
-
-`bun dev` serves the browser build on `localhost:5173`, for development. For the desktop app, install the Tauri CLI once, then run it:
-
-```sh
 cargo install tauri-cli --version 2.12.4 --locked
-bun run desktop
+cargo install cargo-about --version 0.9.3 --features cli --locked
+bun run desktop:build
 ```
 
-`bun run desktop:build` writes `Garner.app` to `src-tauri/target/release/bundle/macos/`. It also needs `cargo install cargo-about --version 0.9.3 --features cli --locked` for the credits. `bun check` runs the types and the linter, `bun test` the tests.
+the app lands in `src-tauri/target/release/bundle/macos/Garner.app`.
 
-Decisions and design live in `docs/`: `foundation.md` for the product, stack and steps, then `design.md`, `ledger.md`, `ai.md`, `search.md` and `discovery.md`.
+for development, `bun run desktop` runs the desktop app with its own database and `bun dev` the browser build on `localhost:5173`. `bun check` and `bun test` before a commit.
 
-## License
+## the stack
 
-[MIT](LICENSE). Vendored code and marks keep their own notices in `LICENSE-*`. Bank and exchange marks belong to their owners. The Garner name and logo are not covered by the MIT license.
+tauri, react and SQLite. all the logic is typescript, rust is a thin shell around it. decisions and design live in [docs](docs), start with [foundation.md](docs/foundation.md).
+
+## license
+
+[MIT](LICENSE). vendored code and icons keep their own licenses in `LICENSE-*`. bank and exchange logos belong to their owners, and the garner name and logo aren't covered by MIT.

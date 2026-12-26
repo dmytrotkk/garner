@@ -1,5 +1,3 @@
-import { Glyph } from './glyph.tsx'
-import { mark } from './logo.tsx'
 import { SidebarCard } from './sidebar-card.tsx'
 
 export type PendingUpdate =
@@ -16,8 +14,7 @@ type Props = { update: PendingUpdate; onAction: () => void }
 export function UpdateCard({ update, onAction }: Props) {
   return (
     <SidebarCard
-      hue="green"
-      mark={<Glyph glyph={{ mark }} />}
+      face={{ picture: '/icon.png' }}
       title={`Garner ${update.version}`}
       caption={update.state === 'failed' ? update.reason : captions[update.state]}
       failed={update.state === 'failed'}

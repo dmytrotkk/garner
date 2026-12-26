@@ -21,7 +21,7 @@ import { color, type Hue } from '../ui/hues.ts'
 import { Icon } from '../ui/icon.tsx'
 import { Morph } from '../ui/morph.tsx'
 import { Segmented } from '../ui/segmented.tsx'
-import { hues } from './-categories.tsx'
+import { hues, sourceHues } from './-categories.tsx'
 import { root } from './-data.ts'
 import { Money, useCompact } from './-money.tsx'
 import { spanOf } from './-tile.tsx'
@@ -71,7 +71,7 @@ export function Period({ range, onChange }: { range: Range; onChange: (range: Ra
 }
 
 export function Cashflow({ rows, context, scope, initial }: Props) {
-  const { institutions, accounts, byCategory, merchants } = root.useLoaderData()
+  const { institutions, accounts, categories, byCategory, merchants } = root.useLoaderData()
   const [range, setRange] = useState(initial)
   const compact = useCompact(context.currency)
   const owners = useMemo(
@@ -87,6 +87,7 @@ export function Cashflow({ rows, context, scope, initial }: Props) {
     () => cashflow(rows, range, scope, owners, context),
     [rows, range, scope, owners, context],
   )
+  const sources = sourceHues(categories)
   const sends = new Set(flow.edges.map(({ from }) => from))
   const name = (ref: Ref): string => {
     switch (ref.kind) {
@@ -111,7 +112,7 @@ export function Cashflow({ rows, context, scope, initial }: Props) {
   const hue = (ref: Ref, leaf: boolean): Hue | undefined => {
     switch (ref.kind) {
       case 'category':
-        return hues[byCategory.get(ref.categoryId)?.icon ?? 'tag']
+        return sources.get(ref.categoryId) ?? hues[byCategory.get(ref.categoryId)?.icon ?? 'tag']
       case 'merchant':
         return hues[byCategory.get(ref.categoryId)?.icon ?? 'transfer']
       case 'account':

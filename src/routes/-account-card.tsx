@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { date, dayMonth, month, monthName, short } from '../core/format.ts'
-import type { Point } from '../data/history.ts'
+import { type Point, totalAt } from '../data/history.ts'
 import { dayOf } from '../data/schema.ts'
 import { Columns } from '../ui/charts/columns.tsx'
 import { MeshCard } from '../ui/mesh-card.tsx'
@@ -62,8 +62,6 @@ const Note = ({ aside, children }: { aside?: string; children: string }) => (
   </span>
 )
 
-const total = ({ crypto, cash }: Point) => crypto + cash
-
 function turnover({ moves }: Purse) {
   const key = moves.at(-1)?.day.slice(0, 7)
   if (!key) return null
@@ -91,7 +89,7 @@ export function changeOf({ currency, today }: View['board'], account: Purse) {
   const start = dayMonth(timeOf(since.day))
   return (
     <>
-      <Gain amount={total(last) - total(since)} currency={currency} /> since {start}
+      <Gain amount={totalAt(last) - totalAt(since)} currency={currency} /> since {start}
     </>
   )
 }
@@ -157,7 +155,7 @@ function AccountCard({ size, board, account }: AccountCardProps) {
   const layers = [
     { key: 'crypto', hue: classes.crypto, read: ({ crypto }: Point) => crypto },
     { key: 'cash', hue: classes.cash, read: ({ cash }: Point) => cash },
-    { key: 'owed', hue: 'red' as const, read: (point: Point) => -total(point) },
+    { key: 'owed', hue: 'red' as const, read: (point: Point) => -totalAt(point) },
   ]
     .map(({ read, ...layer }) => ({
       ...layer,
@@ -184,7 +182,7 @@ function AccountCard({ size, board, account }: AccountCardProps) {
   const full = pointed
     ? {
         ...card,
-        figure: money(total(pointed)),
+        figure: money(totalAt(pointed)),
         caption: `on ${date(timeOf(pointed.day))}`,
       }
     : card

@@ -50,7 +50,7 @@ import {
 } from '../data/schema.ts'
 import { currencies, fiat } from '../data/settings.ts'
 import { type Period, periods } from '../data/streams.ts'
-import { say } from '../data/subscriptions.ts'
+import { renamePlan, say } from '../data/subscriptions.ts'
 import { listed, tokens, unlisted } from '../data/tokens.ts'
 import { decide, forgetRoute, type LegKey, legKey, saveRoute, undecide } from '../data/transfers.ts'
 import { AmountInput } from '../ui/amount.tsx'
@@ -346,6 +346,24 @@ export function Prompts() {
             </>
           )}
         </FormDialog>
+      )
+    }
+    case 'rename-plan': {
+      const { line } = prompt
+      const { key, name, type, paidTo } = line
+      return (
+        <NameDialog
+          {...dialog}
+          key={key}
+          title={`Rename ${type}`}
+          action="Rename"
+          initial={name ?? ''}
+          placeholder={paidTo}
+          onSubmit={async (next) => {
+            await renamePlan(db, line, next.trim() === paidTo ? '' : next)
+            await refresh()
+          }}
+        />
       )
     }
     case 'check-subscriptions':

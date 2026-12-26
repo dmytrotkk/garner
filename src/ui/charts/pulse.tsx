@@ -1,5 +1,5 @@
 import type { Hue } from '../hues.ts'
-import { tint, tone } from './layer.ts'
+import { slotAt, tint, tone } from './layer.ts'
 import { Plot, type Pointed } from './plot.tsx'
 
 const inset = 6
@@ -25,9 +25,7 @@ export function Pulse({ label, hue, beats, lit = 1, at, onAt, link }: Props) {
       at={at}
       onAt={onAt}
       link={link}
-      find={({ x }, { width }) =>
-        Math.max(0, Math.min(beats.length - 1, Math.floor((x / width) * beats.length)))
-      }
+      find={({ x }, { width }) => slotAt(x, width, beats.length)}
     >
       {({ width, height }) => {
         const step = (width + gap) / beats.length

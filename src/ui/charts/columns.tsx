@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { monthShort } from '../../core/format.ts'
-import { ink, type Layer, named, over, sumAt, tint, tone } from './layer.ts'
+import { ink, type Layer, named, netted, over, slotAt, sumAt, tint, tone } from './layer.ts'
 import { Plot, type Pointed } from './plot.tsx'
 
 const inset = 6
@@ -18,15 +18,24 @@ type Props = Pointed<number> & {
   split?: boolean | undefined
   usual?: number | undefined
   running?: boolean | undefined
+  lit?: number | undefined
   scale?: ((value: number, step: number) => string) | undefined
 }
 
 export function Columns(props: Props) {
-  const { label, times, layers, split, usual = 0, running, scale, at, onAt, link } = props
+  const { label, times, layers, split, usual = 0, running, lit, scale, at, onAt, link } = props
   const id = useId()
+  const since = lit === undefined ? 0 : times.length - lit
+  const drawn = netted(layers).toReversed()
   const columns = times.map((time, index) => {
-    const own = layers.toReversed().filter(({ values }) => (values[index] ?? 0) > 0)
-    return { time, index, own, top: sumAt(own, index), dim: at != null && at !== index }
+    const own = drawn.filter(({ values }) => (values[index] ?? 0) > 0)
+    return {
+      time,
+      index,
+      own,
+      top: sumAt(own, index),
+      dim: at == null ? index < since : at !== index,
+    }
   })
   const high = Math.max(...columns.map(({ top }) => top), usual)
   const crest = columns.find(({ top }) => top === high)
@@ -38,10 +47,7 @@ export function Columns(props: Props) {
       onAt={onAt}
       link={link}
       {...(onAt && {
-        find: ({ x }, { width }) => {
-          const place = ((x - inset) / (width - inset * 2)) * times.length
-          return Math.max(0, Math.min(times.length - 1, Math.floor(place)))
-        },
+        find: ({ x }, { width }) => slotAt(x - inset, width - inset * 2, times.length),
       })}
     >
       {({ width, height }) => {
@@ -135,10 +141,7 @@ export function Columns(props: Props) {
                 x2={width - inset}
                 y1={y(usual)}
                 y2={y(usual)}
-                strokeWidth={1.8}
-                strokeDasharray="0.01 4.5"
-                strokeLinecap="round"
-                className="stroke-ink opacity-60"
+                className="dotted-line stroke-ink opacity-60"
               />
             )}
             {columns.map(({ time, index, own, top, dim }) => {
