@@ -1,0 +1,76 @@
+---
+interface Props {
+  title: string
+  line: string
+}
+const { title, line } = Astro.props
+const url = new URL(Astro.url.pathname, Astro.site)
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>{`${title}: ${line}`}</title>
+    <meta name="description" content={line}>
+    <link rel="canonical" href={url}>
+    <link rel="icon" href="/icon.png" sizes="96x96">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Garner">
+    <meta property="og:title" content={title}>
+    <meta property="og:description" content={line}>
+    <meta property="og:url" content={url}>
+    <meta property="og:image" content={new URL('og.png', Astro.site)}>
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Garner app icon, colored flows running through it">
+    <meta name="twitter:card" content="summary_large_image">
+    <slot name="head" />
+    <script is:inline async src="https://plausible.io/js/pa-rkR_gbE7811A8dOkvLyfk.js"></script>
+  </head>
+  <body>
+    <slot />
+    <footer>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/dmytrotkk/garner">GitHub</a>
+      <a href="mailto:hello@garner.money">Contact</a>
+    </footer>
+    <script>
+      window.plausible ??= { init: (options) => { window.plausible.o = options } }
+      window.plausible.init({})
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    color-scheme: light dark;
+    --canvas: light-dark(#f6f6f6, #1e1e1e);
+    --ink: light-dark(#141414, #dedede);
+    --dim: light-dark(#505050, #9d9d9d);
+    --edge: light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.25));
+  }
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  footer {
+    display: flex;
+    justify-content: center;
+    font-size: 12px;
+    line-height: 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  footer a {
+    padding: 8px;
+    color: var(--dim);
+    text-decoration: none;
+  }
+  footer a:hover {
+    color: var(--ink);
+  }
+</style>

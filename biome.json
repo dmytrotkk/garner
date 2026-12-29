@@ -40,5 +40,8 @@
       "semicolons": "asNeeded"
     }
   },
+  "html": {
+    "experimentalFullSupportEnabled": true
+  },
   "plugins": ["./design.grit"]
 }

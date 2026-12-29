@@ -1,0 +1,95 @@
+---
+import { Image } from 'astro:assets'
+import icon from '../assets/icon.png'
+import Page from '../layouts/Page.astro'
+
+const name = 'Garner'
+const line = 'Private, local-first finance for macOS'
+const type = { '@context': 'https://schema.org', '@type': 'WebSite' }
+const site = { ...type, name, alternateName: 'garner.money', url: Astro.site }
+---
+<Page title={name} line={line}>
+  <script slot="head" is:inline type="application/ld+json" set:html={JSON.stringify(site)} />
+  <canvas aria-hidden="true"></canvas>
+  <main>
+    <Image src={icon} alt="" width={416} height={416} format="avif" priority />
+    <h1>{name}.app</h1>
+    <p>{line}</p>
+    <span>Soon</span>
+  </main>
+  <script>
+    import '../hero/main.ts'
+  </script>
+</Page>
+
+<style is:global>
+  :root {
+    --name: light-dark(rgb(0 0 0 / 0.85), rgb(255 255 255 / 0.85));
+    --icon: clamp(136px, 20vmin, 208px);
+  }
+  body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  main {
+    position: absolute;
+    inset: calc(50dvh - var(--icon) / 2) 0 auto;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+  img {
+    width: var(--icon);
+    height: var(--icon);
+  }
+  h1 {
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--name);
+    text-box: trim-both cap alphabetic;
+    margin: 6px 0 0;
+  }
+  p {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--dim);
+    text-box: trim-both cap alphabetic;
+    margin: 16px 0 0;
+    text-wrap: balance;
+    max-width: 20rem;
+    padding: 0 16px;
+  }
+  span {
+    margin-top: 16px;
+    padding: 0 8px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--dim);
+  }
+  footer {
+    position: absolute;
+    inset: auto 0 0;
+  }
+  @media (width < 480px) {
+    main {
+      top: calc(50dvh - var(--icon) / 2 - 14px);
+    }
+    p {
+      max-width: 11rem;
+    }
+  }
+  @media (height < 440px) {
+    main {
+      top: calc(50dvh - var(--icon) / 2 - 40px);
+    }
+  }
+</style>

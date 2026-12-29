@@ -1,0 +1,71 @@
+---
+import { Image } from 'astro:assets'
+import icon from '../assets/icon.png'
+import Page from '../layouts/Page.astro'
+import { Content } from '../privacy.md'
+---
+<Page title="Garner privacy" line="What the app and this website see, who handles it and your rights">
+  <main>
+    <a href="/"><Image src={icon} alt="Garner" width={96} height={96} format="avif" priority /></a>
+    <Content />
+  </main>
+</Page>
+
+<style is:global>
+  main {
+    max-width: 38rem;
+    margin: 0 auto;
+    padding: 48px 24px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  img {
+    display: block;
+    width: 48px;
+    height: 48px;
+    margin-left: -4px;
+  }
+  p {
+    margin: 12px 0 0;
+    text-wrap: pretty;
+  }
+  h1 {
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 600;
+    margin: 24px 0 0;
+  }
+  h1 + p {
+    color: var(--dim);
+    margin: 4px 0 24px;
+  }
+  h2 {
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 600;
+    margin: 32px 0 0;
+  }
+  main p a {
+    color: inherit;
+  }
+  table {
+    width: 100%;
+    margin-top: 16px;
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    padding: 8px 16px 8px 0;
+    border-bottom: 1px solid var(--edge);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    color: var(--dim);
+    font-weight: 400;
+  }
+  code {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+</style>

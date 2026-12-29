@@ -1,0 +1,6 @@
+{
+  "name": "garner-site",
+  "compatibility_date": "2026-12-29",
+  "routes": [{ "pattern": "garner.money", "custom_domain": true }],
+  "assets": { "directory": "./dist", "html_handling": "drop-trailing-slash" }
+}
