@@ -1,11 +1,12 @@
 import { EthereumIcon, Home03Icon, Settings01Icon } from '@hugeicons/core-free-icons'
 import { type ReactNode, useEffect, useState } from 'react'
+import type { PendingUpdate } from '../data/updates.ts'
 import { Card } from '../ui/card.tsx'
 import type { IconSvgElement } from '../ui/icon.tsx'
 import { Icon } from '../ui/icon.tsx'
 import { Section } from '../ui/page.tsx'
 import { Segmented } from '../ui/segmented.tsx'
-import { type PendingUpdate, UpdateCard } from '../ui/update-card.tsx'
+import { UpdateCard } from '../ui/update-card.tsx'
 
 type State = PendingUpdate['state']
 
@@ -13,15 +14,9 @@ const states = [
   { value: 'available', label: 'Available' },
   { value: 'installing', label: 'Updating' },
   { value: 'ready', label: 'Ready' },
+  { value: 'restarting', label: 'Restarting' },
   { value: 'failed', label: 'Failed' },
 ] as const
-
-const next: Record<State, State> = {
-  available: 'installing',
-  installing: 'installing',
-  ready: 'available',
-  failed: 'installing',
-}
 
 const version = '0.1.1'
 
@@ -79,10 +74,15 @@ export function KitUpdate() {
     >
       <Card
         title="Sidebar card"
-        description="A well above Settings with the app icon and one glass capsule. While it updates the capsule fills as a progress bar, then reads Restart. Its button runs the flow here."
+        description="A well above Settings with the app icon and one glass capsule. While it updates the capsule fills as a progress bar, then reads Restart. A failure says why and offers Retry and Download. The buttons run the flow here."
       >
         <SidebarMock>
-          <UpdateCard update={update} onAction={() => setState(next[state])} />
+          <UpdateCard
+            update={update}
+            onInstall={() => setState('installing')}
+            onRestart={() => setState('restarting')}
+            onDownload={() => setState('available')}
+          />
         </SidebarMock>
       </Card>
     </Section>

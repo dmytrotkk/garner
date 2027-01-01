@@ -37,6 +37,8 @@ export function toggleSidebar() {
   localStorage.setItem(kept, sidebar.get() ? 'shown' : 'hidden')
 }
 
+export const showSidebar = () => sidebar.get() || toggleSidebar()
+
 const chevron = { className: 'size-6 shrink-0', strokeWidth: 1.5, absoluteStrokeWidth: true }
 
 function Arrows() {

@@ -8,3 +8,4 @@
 - Transfers between your own accounts, paired on their own or confirmed one by one.
 - Spending by month, money flow and net worth history, in USD or EUR, with privacy mode.
 - A native macOS app: light and dark, native menus with SF Symbols, the menu bar.
+- Updates inside the app: a check when it opens and once a day while it runs if you say yes, or from the menu.

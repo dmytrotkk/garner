@@ -1,10 +1,16 @@
 import { Add01Icon, DashedLineCircleIcon, Settings01Icon } from '@hugeicons/core-free-icons'
-import { createRootRouteWithContext, Outlet, useParams } from '@tanstack/react-router'
-import { type DragEvent, useReducer } from 'react'
+import {
+  createRootRouteWithContext,
+  Outlet,
+  useLocation,
+  useParams,
+  useRouter,
+} from '@tanstack/react-router'
+import { type DragEvent, useReducer, useState } from 'react'
 import { categories, pending } from '../data/categories.ts'
 import type { Db } from '../data/db.ts'
 import { proposals } from '../data/flows.ts'
-import type { Fetch, Host } from '../data/host.ts'
+import type { Fetch, Host, Updates } from '../data/host.ts'
 import { movements } from '../data/ledger.ts'
 import { merchants } from '../data/merchants.ts'
 import { portfolio } from '../data/portfolio.ts'
@@ -24,15 +30,18 @@ import { MenuBar } from './-menubar.tsx'
 import { Money } from './-money.tsx'
 import { observe } from './-notice.ts'
 import { Prompts } from './-prompts.tsx'
-import { Pending } from './-screens.tsx'
+import { Pending, RootFailure } from './-screens.tsx'
 import { useFind } from './-search.tsx'
+import { SettingsNav } from './-settings.tsx'
 import { SyncStatus } from './-sync.tsx'
+import { UpdateNotices, UpdateStatus } from './-update.tsx'
 import { Bar, Toolbar, useSidebar } from './-window.tsx'
 
 type Context = Pick<Host, 'links' | 'address' | 'handoff'> & {
   db: Db
   desktop: boolean
   fetch: Fetch
+  updates: Updates | null
 }
 
 export const Route = createRootRouteWithContext<Context>()({
@@ -73,6 +82,7 @@ export const Route = createRootRouteWithContext<Context>()({
     }
   },
   pendingComponent: Pending,
+  errorComponent: RootFailure,
   component: Shell,
 })
 
@@ -90,8 +100,13 @@ function Shell() {
   const layer = useLayer()
   const commands = useCommands()
   const find = useFind(commands)
-  const { desktop } = Route.useRouteContext()
+  const { desktop, updates } = Route.useRouteContext()
   const shown = useSidebar()
+  const { history } = useRouter()
+  const here = useLocation({ select: ({ href }) => href })
+  const inSettings = here.startsWith('/settings')
+  const [left, leave] = useState('/')
+  if (!inSettings && here !== left) leave(here)
 
   const { institutionId, accountId, merchantId, assetId, entry } = useParams({ strict: false })
   const owner = institutions.find(({ accounts }) => accounts.some(({ id }) => id === accountId))
@@ -130,15 +145,20 @@ function Shell() {
         footer={
           <>
             <SyncStatus />
-            <SidebarLink link={{ to: '/settings' }} icon={Settings01Icon} label="Settings" />
+            {updates && <UpdateStatus updates={updates} />}
+            {!inSettings && (
+              <SidebarLink link={{ to: '/settings' }} icon={Settings01Icon} label="Settings" />
+            )}
           </>
         }
       >
-        {entry !== undefined ? (
+        {inSettings ? (
+          <SettingsNav onBack={() => history.push(left)} />
+        ) : entry !== undefined ? (
           <KitNav />
         ) : (
           <>
-            {pages.slice(0, 6).map(([to, label, icon]) => (
+            {pages.slice(0, 5).map(([to, label, icon]) => (
               <SidebarLink
                 key={to}
                 link={{ to }}
@@ -188,14 +208,16 @@ function Shell() {
       </Sidebar>
       <div className="relative flex min-w-0 flex-1 flex-col bg-canvas">
         <Bar desktop={desktop} />
-        <Outlet />
+        <UpdateNotices>
+          <Outlet />
+        </UpdateNotices>
       </div>
       <Prompts />
       <Drop
         open={dragged > 0 && layer.kind !== 'prompt'}
         into={target && { name: target.name, glyph: glyphOf(target) }}
       />
-      {desktop && <MenuBar commands={commands} />}
+      {updates && <MenuBar commands={commands} updates={updates} />}
       <Palette
         open={layer.kind === 'palette'}
         onClose={() => close('palette')}

@@ -1,6 +1,8 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { createContext, type ReactNode, useEffect, useRef, useState } from 'react'
 
 export type Noticed = { key: string; node: ReactNode }
+
+export const SharedNotices = createContext<readonly Noticed[]>([])
 
 type Stack = { keys: string; known: readonly string[]; leaving: readonly string[] }
 

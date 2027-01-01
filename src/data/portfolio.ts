@@ -30,8 +30,7 @@ export type Position = {
 }
 
 type Priced =
-  | { price: number; value: number; share: number | null }
-  | { price: null; value: null; share: null }
+  { price: number; value: number; share: number | null } | { price: null; value: null; share: null }
 
 export type Holding = Priced & {
   id: CanonicalId

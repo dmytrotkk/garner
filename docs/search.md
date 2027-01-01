@@ -45,7 +45,7 @@ Every row is a `Command`: one anatomy, one list primitive, one Enter. Tiles foll
 | Asset, held | Assets | `TokenIcon` | symbol | name | `Money` compact | `/assets/$assetId` |
 | Merchant, new | Merchants | `kindIcons[kind]` | name | `kindLabel(kind)` | - | `/merchants/$merchantId` |
 | Category, new | Categories | its `sm` `Tile` | name | hint | - | `/categories/$categoryId` |
-| Page | Go to | its icon | label | - | - | its path |
+| Page | Go to | its icon | label | Settings, for its pages | - | its path |
 | Action | Actions, or the current object's name | its SF Symbol's icon | label | object name | - | `run()` |
 
 Destinations:

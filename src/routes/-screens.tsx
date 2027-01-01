@@ -1,8 +1,11 @@
 import { type ErrorComponentProps, Link, useRouter } from '@tanstack/react-router'
 import { messageOf } from '../core/format.ts'
+import type { Updates } from '../data/host.ts'
+import { ask, updating, useUpdateState } from '../data/updates.ts'
 import { Button } from '../ui/button.tsx'
 import { Page } from '../ui/page.tsx'
 import { Sidebar } from '../ui/sidebar.tsx'
+import { UpdateStatus, useUpdateNotice } from './-update.tsx'
 import { useSidebar } from './-window.tsx'
 
 export function Pending() {
@@ -17,15 +20,30 @@ export function Pending() {
   )
 }
 
-export function Failure({ error, retry }: { error: unknown; retry: () => void }) {
+type FailureProps = { error: unknown; retry: () => void; updates: Updates | null }
+
+export function Failure({ error, retry, updates }: FailureProps) {
+  const notice = useUpdateNotice()
+  const busy = updating(useUpdateState())
   return (
     <div className="flex h-full flex-1 items-center justify-center bg-canvas p-8">
       <div className="flex max-w-100 flex-col items-start gap-3">
         <h1 className="text-heading">Something went wrong</h1>
         <p className="text-dim">{messageOf(error)}</p>
-        <Button variant="secondary" size="sm" onClick={retry}>
-          Retry
-        </Button>
+        {!(updates && busy) && (
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={retry}>
+              Retry
+            </Button>
+            {updates && (
+              <Button variant="secondary" size="sm" onClick={() => ask(updates)}>
+                Check for updates
+              </Button>
+            )}
+          </div>
+        )}
+        {notice}
+        {updates && <UpdateStatus updates={updates} />}
       </div>
     </div>
   )
@@ -33,7 +51,13 @@ export function Failure({ error, retry }: { error: unknown; retry: () => void })
 
 export function RouteFailure({ error }: ErrorComponentProps) {
   const router = useRouter()
-  return <Failure error={error} retry={() => router.invalidate()} />
+  return <Failure error={error} retry={() => router.invalidate()} updates={null} />
+}
+
+export function RootFailure({ error }: ErrorComponentProps) {
+  const router = useRouter()
+  const { updates } = router.options.context
+  return <Failure error={error} retry={() => router.invalidate()} updates={updates} />
 }
 
 export function NotFound() {

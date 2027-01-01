@@ -1,6 +1,6 @@
 use rusqlite::{
     Connection, OpenFlags, ToSql, params_from_iter,
-    types::{ToSqlOutput, Value, ValueRef},
+    types::{Assign, ValueRef},
 };
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};
@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -21,12 +21,12 @@ pub enum Param {
 }
 
 impl ToSql for Param {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+    fn to_sql(&self, slot: Assign) -> rusqlite::Result<()> {
         match self {
-            Param::Null => Ok(ToSqlOutput::Owned(Value::Null)),
-            Param::Integer(value) => value.to_sql(),
-            Param::Real(value) => value.to_sql(),
-            Param::Text(value) => value.to_sql(),
+            Param::Null => slot.assign_null(),
+            Param::Integer(value) => value.to_sql(slot),
+            Param::Real(value) => value.to_sql(slot),
+            Param::Text(value) => value.to_sql(slot),
         }
     }
 }
@@ -83,7 +83,12 @@ fn run(connection: &Connection, statements: &[Statement]) -> rusqlite::Result<()
 }
 
 impl Sql {
-    pub fn open(path: &Path) -> Outcome<Self> {
+    fn open(path: &Path) -> Outcome<Self> {
+        Self::connect(path)
+            .map_err(|error| format!("Could not open {}: {error}", path.display()).into())
+    }
+
+    fn connect(path: &Path) -> Outcome<Self> {
         let folder = path.parent().ok_or("database path has no folder")?;
         fs::create_dir_all(folder)?;
         let writer = Connection::open(path)?;
@@ -145,6 +150,13 @@ impl Sql {
     }
 }
 
+fn opened(app: &AppHandle) -> Outcome<State<'_, Sql>> {
+    if app.try_state::<Sql>().is_none() {
+        app.manage(Sql::open(&app.path().app_data_dir()?.join("garner.db"))?);
+    }
+    Ok(app.state())
+}
+
 fn text<T>(outcome: Outcome<T>) -> Result<T, String> {
     outcome.map_err(|error| error.to_string())
 }
@@ -160,8 +172,8 @@ pub fn batch(sql: State<Sql>, statements: Vec<Statement>) -> Result<(), String> 
 }
 
 #[tauri::command(async)]
-pub fn migrate(sql: State<Sql>, statements: Vec<Statement>) -> Result<(), String> {
-    text(sql.migrate(&statements))
+pub fn migrate(app: AppHandle, statements: Vec<Statement>) -> Result<(), String> {
+    text(opened(&app).and_then(|sql| sql.migrate(&statements)))
 }
 
 #[tauri::command(async)]
@@ -295,6 +307,18 @@ mod tests {
             institution.keys().collect::<Vec<_>>(),
             ["id", "name", "note"]
         );
+    }
+
+    #[test]
+    fn a_file_that_is_no_database_is_refused_by_name() {
+        let file = env::temp_dir().join(format!("garner-{}-broken.db", std::process::id()));
+        fs::write(&file, "not a database").unwrap();
+        let refused = Sql::open(&file).err().unwrap().to_string();
+        assert!(
+            refused.contains("garner-") && refused.contains("not a database"),
+            "{refused}"
+        );
+        fs::remove_file(file).unwrap();
     }
 
     #[test]

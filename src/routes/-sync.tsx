@@ -23,7 +23,7 @@ export function SyncCard({ sync, onRetry }: Props) {
         title={failed ? failure : 'Syncing…'}
         caption={failed ? sync.error : 'Balances and prices'}
         failed={failed}
-        action={failed ? { label: 'Retry', run: onRetry } : undefined}
+        actions={failed ? [{ label: 'Retry', run: onRetry }] : []}
       />
     </div>
   )

@@ -65,9 +65,7 @@ type Tx = {
 }
 
 type When =
-  | { state: 'read'; check: Check }
-  | { state: 'listing'; found: number }
-  | { state: 'waiting' }
+  { state: 'read'; check: Check } | { state: 'listing'; found: number } | { state: 'waiting' }
 
 type Wallet = { name: string; address: string; when: When }
 

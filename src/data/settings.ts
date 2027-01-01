@@ -16,6 +16,8 @@ const Settings = z.object({
     .object({ count: z.number().int().positive(), at: z.number() })
     .nullable()
     .catch(null),
+  seenVersion: z.string().nullable().catch(null),
+  updateCheck: z.boolean().nullable().catch(null),
 })
 export type Settings = z.infer<typeof Settings>
 

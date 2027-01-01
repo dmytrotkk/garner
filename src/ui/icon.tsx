@@ -2,8 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import { createElement } from 'react'
 
 export type IconSvgElement =
-  | readonly (readonly [string, Readonly<Record<string, string | number>>])[]
-  | LucideIcon
+  readonly (readonly [string, Readonly<Record<string, string | number>>])[] | LucideIcon
 
 type Props = { icon: IconSvgElement; stroke?: number }
 

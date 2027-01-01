@@ -50,6 +50,7 @@ function List({ find, initial, placeholder, onRun }: ListProps) {
           autoCorrect="off"
           spellCheck={false}
           onFocus={(event) => event.currentTarget.select()}
+          onKeyDown={(event) => event.key === ' ' && event.preventBaseUIHandler()}
           className="h-full min-w-0 flex-1 text-nav"
         />
       </div>

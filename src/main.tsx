@@ -6,11 +6,12 @@ import { server } from './ai/server.ts'
 import { createDb } from './data/db.ts'
 import { gate } from './data/gate.ts'
 import { changes, http } from './data/hosts/http.ts'
-import { tauri } from './data/hosts/tauri.ts'
+import { updates as desktopUpdates, tauri } from './data/hosts/tauri.ts'
 import { icon } from './data/icons.ts'
 import { fail, freshen } from './data/refresh.ts'
 import { migrations } from './data/schema.ts'
-import { search } from './routes/-layer.ts'
+import { launched, watch } from './data/updates.ts'
+import { ask, search } from './routes/-layer.ts'
 import { Failure, NotFound, RouteFailure } from './routes/-screens.tsx'
 import { toggleSidebar, track } from './routes/-window.tsx'
 import { routeTree } from './routeTree.gen.ts'
@@ -21,6 +22,7 @@ import './ui/tokens.css'
 const desktop = Boolean(import.meta.env.TAURI_ENV_PLATFORM)
 document.documentElement.toggleAttribute('data-desktop', desktop)
 const host = import.meta.env.TAURI_ENV_PLATFORM ? tauri : http
+const updates = import.meta.env.TAURI_ENV_PLATFORM ? desktopUpdates : null
 const db = createDb(host)
 const fetch = gate(host.transport)
 
@@ -38,6 +40,7 @@ const router = createRouter({
     links: host.links,
     address: host.address,
     handoff: host.handoff,
+    updates,
   },
   pathParamsAllowedCharacters: [':'],
   defaultStaleTime: Infinity,
@@ -113,7 +116,11 @@ try {
     const sources = { card, icon: host.icon }
     await serve(tauri, () => server({ db, fetch }, sources, () => router.invalidate()))
   } else changes(() => router.invalidate())
-  const check = () => freshen(db, fetch, () => router.invalidate())
+  if (updates && (await launched(db, updates)).unasked) ask({ kind: 'update-check' })
+  const check = async () => {
+    await freshen(db, fetch, () => router.invalidate())
+    if (updates) await watch(db, updates)
+  }
   await check()
   window.addEventListener('focus', () => check().catch((error) => fail(error, null)))
   app.render(
@@ -122,5 +129,5 @@ try {
     </StrictMode>,
   )
 } catch (error) {
-  app.render(<Failure error={error} retry={() => location.reload()} />)
+  app.render(<Failure error={error} retry={() => location.reload()} updates={updates} />)
 }

@@ -56,11 +56,10 @@ export type Prompt =
   | { kind: 'add-merchant' }
   | { kind: 'edit-merchant' | 'remove-merchant'; merchant: MerchantRow }
   | { kind: 'clear-ai'; rules: number; merchants: number }
+  | { kind: 'update-check' }
 
 export type Layer =
-  | { kind: 'none' }
-  | { kind: 'palette'; query: string }
-  | { kind: 'prompt'; prompt: Prompt }
+  { kind: 'none' } | { kind: 'palette'; query: string } | { kind: 'prompt'; prompt: Prompt }
 
 type Event =
   | { type: 'ask'; prompt: Prompt }

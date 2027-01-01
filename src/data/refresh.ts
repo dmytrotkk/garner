@@ -8,9 +8,7 @@ import { sync } from './sync.ts'
 type Failure = { error: string; at: number; currency: Currency | null }
 
 export type Sync =
-  | { status: 'idle' }
-  | { status: 'running'; again: boolean }
-  | ({ status: 'failed' } & Failure)
+  { status: 'idle' } | { status: 'running'; again: boolean } | ({ status: 'failed' } & Failure)
 
 const span = 15 * 60_000
 

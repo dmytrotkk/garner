@@ -16,7 +16,7 @@ import { movements } from '../data/ledger.ts'
 import { merchants } from '../data/merchants.ts'
 import { portfolio } from '../data/portfolio.ts'
 import { categoryTypes, type Day, q } from '../data/schema.ts'
-import { currencies, display, setCurrency, setSetting, settings } from '../data/settings.ts'
+import { currencies, display, setCurrency, settings } from '../data/settings.ts'
 import { filed, valuation } from '../data/spending.ts'
 import { last, type Period, periods } from '../data/streams.ts'
 import {
@@ -303,13 +303,12 @@ export const tools: readonly Tool[] = [
   tool({
     name: 'update_settings',
     title: 'Update settings',
-    description: 'Change the display currency or privacy mode.',
-    input: Settings.partial(),
+    description: 'Change the display currency. Only the user can change privacy mode, in Garner.',
+    input: z.strictObject({ currency: z.enum(currencies) }),
     output: Settings,
     annotations: { idempotentHint: true, openWorldHint: true },
-    run: async ({ db, fetch }, { currency, privacy }) => {
-      if (privacy !== undefined) await db.write(setSetting('privacy', privacy))
-      if (currency !== undefined) await setCurrency(db, fetch, currency)
+    run: async ({ db, fetch }, { currency }) => {
+      await setCurrency(db, fetch, currency)
       return settings(db)
     },
   }),

@@ -26,7 +26,7 @@ the model sees names and amounts. wallet addresses are masked, and bank descript
 
 ## what leaves your mac
 
-no API keys, no sign-ups. garner calls these to value what you hold:
+no API keys, no sign-ups. garner calls these:
 
 | service | gets | for |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ no API keys, no sign-ups. garner calls these to value what you hold:
 | defillama | coins you hold | prices and logos |
 | frankfurter | currencies | exchange rates |
 | coingecko | nothing of yours | list of coins |
-| routescan | addresses you include | on-chain history, off until you turn it on |
+| garner.money, then github | nothing of yours | new versions, if you say yes or ask |
 
 like any site, they also see your IP. the only other thing that reads your data is the AI app, if you connect one.
 
@@ -44,7 +44,7 @@ needs macOS 27 on apple silicon, xcode, [bun](https://bun.sh) and [rustup](https
 
 ```sh
 bun install
-cargo install tauri-cli --version 2.12.4 --locked
+cargo install tauri-cli --version 2.13.1 --locked
 cargo install cargo-about --version 0.9.3 --features cli --locked
 bun run desktop:build
 ```

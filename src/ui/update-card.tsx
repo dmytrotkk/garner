@@ -1,26 +1,40 @@
+import type { PendingUpdate } from '../data/updates.ts'
 import { SidebarCard } from './sidebar-card.tsx'
 
-export type PendingUpdate =
-  | { state: 'available'; version: string }
-  | { state: 'installing'; version: string; progress: number }
-  | { state: 'ready'; version: string }
-  | { state: 'failed'; version: string; reason: string }
+const captions = {
+  available: 'Available',
+  installing: 'Updating…',
+  ready: 'Installed',
+  restarting: 'Restarting…',
+}
 
-const captions = { available: 'Available', installing: 'Updating…', ready: 'Installed' }
-const actions = { available: 'Update', ready: 'Restart', failed: 'Retry' }
+type Props = {
+  update: PendingUpdate
+  onInstall: () => void
+  onRestart: () => void
+  onDownload: () => void
+}
 
-type Props = { update: PendingUpdate; onAction: () => void }
-
-export function UpdateCard({ update, onAction }: Props) {
+export function UpdateCard({ update, onInstall, onRestart, onDownload }: Props) {
+  const actions = {
+    available: [{ label: 'Update', run: onInstall }],
+    installing: [],
+    ready: [{ label: 'Restart', run: onRestart }],
+    restarting: [],
+    failed: [
+      { label: 'Retry', run: onInstall },
+      { label: 'Download', run: onDownload },
+    ],
+  }
   return (
     <SidebarCard
       face={{ picture: '/icon.png' }}
       title={`Garner ${update.version}`}
       caption={update.state === 'failed' ? update.reason : captions[update.state]}
       failed={update.state === 'failed'}
-      {...(update.state === 'installing'
-        ? { progress: update.progress }
-        : { action: { label: actions[update.state], run: onAction } })}
+      actions={actions[update.state]}
+      {...(update.state === 'installing' && { progress: update.progress })}
+      {...(update.state === 'restarting' && { progress: 1 })}
     />
   )
 }

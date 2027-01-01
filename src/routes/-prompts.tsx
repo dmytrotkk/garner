@@ -73,6 +73,7 @@ import { sum } from './-money.tsx'
 import { PairSheet } from './-pair.tsx'
 import { SubscriptionCheck } from './-subscription-check.tsx'
 import { periodLabels } from './-subscriptions.ts'
+import { UpdateQuestion } from './-update.tsx'
 
 type Named = { id: string; name: string }
 
@@ -523,6 +524,8 @@ export function Prompts() {
         `This removes ${plural(prompt.rules, 'AI rule')}, ${plural(prompt.merchants, 'AI merchant')} and the AI's subscription answers. The AI is asked about their movements again.`,
         () => clearAi(db),
       )
+    case 'update-check':
+      return <UpdateQuestion {...dialog} />
     case 'rename-account':
       return renameDialog('account', prompt.account)
     case 'remove-account':
@@ -620,6 +623,7 @@ function Categorize({ movement, title, party, chosen, onSaved, open, onClose }: 
             </span>
             <Autocomplete.Input
               placeholder="Search categories"
+              onKeyDown={(event) => event.key === ' ' && event.preventBaseUIHandler()}
               autoCorrect="off"
               spellCheck={false}
               className="h-10 w-full rounded-glass border border-line bg-surface pr-3 pl-9 text-nav transition focus:border-dim"
@@ -948,9 +952,7 @@ function AddAccount({ institution, initial, onSaved, onManual, ...dialog }: AddA
 }
 
 type Coins =
-  | { status: 'loading' }
-  | { status: 'ready'; options: readonly Option[] }
-  | { status: 'failed' }
+  { status: 'loading' } | { status: 'ready'; options: readonly Option[] } | { status: 'failed' }
 
 const cash = currencies.map((currency): Option => {
   const { id, symbol, name } = fiat(currency)

@@ -78,6 +78,14 @@ impl Relay {
         })
     }
 
+    pub fn leave(&self) {
+        let _ = fs::rename(&self.socket, self.socket.with_extension("old"));
+    }
+
+    pub fn stay(&self) {
+        let _ = fs::rename(self.socket.with_extension("old"), &self.socket);
+    }
+
     fn send(&self, frame: Frame) {
         if let Some(channel) = self.channel.lock().unwrap().as_ref() {
             let _ = channel.send(frame);
@@ -162,7 +170,7 @@ mod tests {
         relay
             .listen(Channel::new(move |body| {
                 if let InvokeResponseBody::Json(frame) = body {
-                    frames.send(frame).unwrap();
+                    let _ = frames.send(frame);
                 }
                 Ok(())
             }))
@@ -172,6 +180,15 @@ mod tests {
 
     fn next(seen: &mpsc::Receiver<String>) -> String {
         seen.recv_timeout(Duration::from_secs(5)).unwrap()
+    }
+
+    #[test]
+    fn a_socket_that_left_answers_again_when_it_stays() {
+        let (relay, socket, _seen) = relay("leave");
+        relay.leave();
+        assert!(!running(&socket));
+        relay.stay();
+        assert!(running(&socket));
     }
 
     #[test]
@@ -210,7 +227,7 @@ mod tests {
         relay
             .listen(Channel::new(move |body| {
                 if let InvokeResponseBody::Json(frame) = body {
-                    frames.send(frame).unwrap();
+                    let _ = frames.send(frame);
                 }
                 Ok(())
             }))

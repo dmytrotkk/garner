@@ -13,8 +13,7 @@ export type Party<Id> =
   | { kind: 'nobody' }
 
 type Venue =
-  | { by: 'known'; role: 'dex' | 'wrapped'; name: Known['name'] }
-  | { by: 'event'; pool: Pool }
+  { by: 'known'; role: 'dex' | 'wrapped'; name: Known['name'] } | { by: 'event'; pool: Pool }
 
 export type Effect<Id, A> =
   | { kind: 'swap'; venue: Venue | null; sold: readonly [A, ...A[]]; bought: readonly [A, ...A[]] }

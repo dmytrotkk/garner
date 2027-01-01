@@ -5,8 +5,10 @@ import {
   EthereumIcon,
   FileImportIcon,
   Home03Icon,
+  InformationCircleIcon,
   Money02Icon,
   Settings01Icon,
+  SparklesIcon,
   Tag01Icon,
   TransactionHistoryIcon,
   ViewIcon,
@@ -26,6 +28,7 @@ import type { LegKey } from '../data/transfers.ts'
 import type { Action, Command } from '../ui/command.ts'
 import { type SymbolName, symbols } from '../ui/symbols.ts'
 import { root, useSettings, useSync } from './-data.ts'
+import { early } from './-early.ts'
 import { glyphOf } from './-institutions.tsx'
 import { ask, load, type Prompt } from './-layer.ts'
 import { Money } from './-money.tsx'
@@ -37,10 +40,22 @@ export const pages = [
   ['/fiat', 'Fiat', Money02Icon, []],
   ['/subscriptions', 'Subscriptions', Repeat, ['recurring', 'bills']],
   ['/categories', 'Categories', Tag01Icon, ['merchants', 'rules']],
+  ['/movements', 'Movements', TransactionHistoryIcon, ['transactions']],
+  ['/settings', 'Settings', Settings01Icon, ['currency', 'privacy']],
+] as const
+
+const hidden = [
   ['/discovery', 'Discovery', DiscoverCircleIcon, ['on chain', 'wallets', 'history']],
   ['/blocks', 'Blocks', DashboardSquare01Icon, ['tiles', 'cards']],
-  ['/movements', 'Movements', TransactionHistoryIcon, ['transactions']],
-  ['/settings', 'Settings', Settings01Icon, ['currency', 'privacy', 'connect']],
+] as const
+
+const discovery = [['/settings/discovery', 'Discovery', DiscoverCircleIcon, ['on chain']]] as const
+
+export const settingsPages = [
+  ['/settings', 'General', Settings01Icon, []],
+  ['/settings/ai', 'AI apps', SparklesIcon, ['connect', 'mcp']],
+  ...(early ? discovery : []),
+  ['/settings/about', 'About', InformationCircleIcon, ['updates', 'version', 'privacy policy']],
 ] as const
 
 export const scoped =
@@ -278,10 +293,19 @@ export function useCommands(): Command[] {
 
   return [
     ...scoped.filter(({ group }) => group !== 'Actions'),
-    ...pages.map(([to, label, icon, keywords]) => ({
+    ...[...pages, ...(early ? hidden : [])].map(([to, label, icon, keywords]) => ({
       id: to,
       group: 'Go to',
       label,
+      keywords,
+      icon,
+      run: () => navigate({ to }),
+    })),
+    ...settingsPages.slice(1).map(([to, label, icon, keywords]) => ({
+      id: to,
+      group: 'Go to',
+      label,
+      note: 'Settings',
       keywords,
       icon,
       run: () => navigate({ to }),

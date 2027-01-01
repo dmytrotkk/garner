@@ -17,6 +17,7 @@ import {
   Files02Icon,
   GridTableIcon,
   Invoice01Icon,
+  Key01Icon,
   Notification01Icon,
   PaintBoardIcon,
   Radar01Icon,
@@ -75,6 +76,7 @@ export const sections = [
       { id: 'discovery', label: 'Discovery', icon: DiscoverCircleIcon },
       { id: 'run', label: 'Discovery run', icon: Radar01Icon },
       { id: 'merchants', label: 'Merchants', icon: Store01Icon },
+      { id: 'access', label: 'AI access', icon: Key01Icon },
     ],
   },
   {

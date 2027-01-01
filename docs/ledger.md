@@ -829,13 +829,13 @@ After imports, transfers and lots work on exchange data. The fetching half exist
 - EVM entries pair by `ref`: the same transaction in two own addresses.
 - Once an address has entries, sync stores an observation whenever the chain balance differs from the fold's closing, not from the last observation, so a balance that disagrees with the ledger shows as a hole.
 - Tokens outside the top 1000 that moved through an address get an unpriced asset row, hidden as dust. Rebasing tokens change balance without a movement, which the fold reports as a hole.
-- The `identifier` table arrives with the first source that prints a counterparty bank account (an IBAN or an account number). The mask extension (bech32 and base58 forms) arrives before the first tool that returns a `peer`, with this step at the latest.
+- The `identifier` table arrives with the first source that prints a counterparty bank account (an IBAN or an account number).
 
 ## AI path, later
 
 What a tool may return and how a model categorizes parties are designed in `ai.md` (Bank text, Categorize). On the ledger side:
 
-- `peer` leaves the app only as an alias. Bech32 and base58 forms join the mask before the first tool that returns a `peer`; base58 is case-sensitive, so the `lower()` CHECK on `alias.address` goes in that migration.
+- `peer` leaves the app only as an alias. The mask hides bech32 and base58 forms, but gives base58 one shared mark (`ai.md`, Mask): telling two of them apart needs an alias that keeps case, so the `lower()` CHECK on `alias.address` goes in the migration before the first tool that returns a `peer`.
 - Unknown files: a mapping step for a file no parser detects, a `Mapping` inferred by the model or filled by hand, stored in `import.mapping`, with the `mapping` state of `ImportFlow`. Then a file parked in garner and the tools `park_import`, `list_imports` (parsed fields only: parser, range, counts), `preview_import` and `apply_import`. A raw CSV dropped straight into a chat app goes to that provider whole, withdrawal addresses and descriptions included; only the parked path keeps the guarantee, and the UI says so.
 
 True from migration 7 on, so none of this needs a re-export:

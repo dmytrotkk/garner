@@ -12,6 +12,7 @@ import { applyImport, plan, read } from '../data/imports.ts'
 import { movements } from '../data/ledger.ts'
 import { portfolio } from '../data/portfolio.ts'
 import { type Day, q } from '../data/schema.ts'
+import { setSetting } from '../data/settings.ts'
 import { call, tools } from './tools.ts'
 
 const address = '0xd8da6bf26964af9d7eed9e03e53415d37aa96045'
@@ -107,6 +108,28 @@ test('reads are masked: no address leaves, chains are names, assets are canonica
   )
 })
 
+test('a Bitcoin address or an .eth name in a name the user typed never leaves, and a rename keeps it', async () => {
+  const { ctx, db, institutionId, accountId } = await open()
+  const genesis = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
+  await call(ctx, 'rename_institution', { institutionId, name: `Vault ${genesis}` })
+  expect(
+    await call(ctx, 'rename_account', { accountId, name: 'Savings vitalik.eth' }),
+  ).toMatchObject({ name: 'Savings addr_1' })
+  expect(await call(ctx, 'portfolio', {})).toMatchObject({
+    institutions: [{ name: 'Vault addr_0', accounts: [{ name: 'Savings addr_1' }] }],
+  })
+  await call(ctx, 'rename_account', { accountId, name: 'Cold addr_1' })
+  await expect(
+    call(ctx, 'rename_institution', { institutionId, name: 'Cold addr_0' }),
+  ).rejects.toThrow('Unknown address placeholder addr_0.')
+  expect(await db.read(q.selectFrom('account').select('name'))).toEqual([
+    { name: 'Cold vitalik.eth' },
+  ])
+  expect(await db.read(q.selectFrom('institution').select('name'))).toEqual([
+    { name: `Vault ${genesis}` },
+  ])
+})
+
 test('writes take placeholders and validate their input', async () => {
   const { ctx, db, institutionId } = await open()
   await call(ctx, 'portfolio', {})
@@ -145,6 +168,10 @@ test('settings round-trip, sync with nothing to sync reports null', async () => 
     privacy: false,
   })
   expect(await call(ctx, 'settings', {})).toEqual({ currency: 'EUR', privacy: false })
+  await db.write(setSetting('privacy', true))
+  for (const input of [{ privacy: false }, { currency: 'USD', privacy: false }])
+    await expect(call(ctx, 'update_settings', input)).rejects.toThrow('privacy')
+  expect(await call(ctx, 'settings', {})).toEqual({ currency: 'EUR', privacy: true })
   await remove(db, 'institution', institutionId)
   expect(await call(ctx, 'sync', {})).toEqual({ syncedAt: null })
   await expect(call(ctx, 'nothing', {})).rejects.toThrow('Unknown tool nothing.')

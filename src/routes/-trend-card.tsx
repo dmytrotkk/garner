@@ -39,8 +39,7 @@ export function Change({ value }: { value: number }) {
 }
 
 export type Cover =
-  | { state: Exclude<Coverage, 'part'> }
-  | { state: 'part'; missing: readonly string[] }
+  { state: Exclude<Coverage, 'part'> } | { state: 'part'; missing: readonly string[] }
 
 type Props = {
   title: string

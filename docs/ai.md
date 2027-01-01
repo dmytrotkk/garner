@@ -6,7 +6,7 @@ How AI plugs into garner. Decided 2026-09-23 against the MCP 2026-07-28 specific
 
 1. Tools are the only door. The model never sees SQL, code or files. It gets a closed set of named tools with typed inputs and outputs, the same functions the UI calls.
 2. The host stays dumb. It carries bytes to the registry (an HTTP endpoint in the bun dev host, a line relay on the desktop), registers the app in the clients (`links`, `address`) and opens a client with a prompt typed in (`handoff`). The chat runner adds a typed `spawn` when it lands. Tools, masking, the MCP server, the runner and the chat are portable TypeScript in the bundle.
-3. One privacy boundary. Addresses never cross to a model in either direction. Masking is one module applied where data leaves the app, and a leak is a failing test. Bank text is not masked: it reaches a model only through `categorize` and `subscriptions` (see "Bank text").
+3. One privacy boundary. Addresses never cross to a model in either direction, in the forms the mask knows (see Mask). Masking is one module applied where data leaves the app, and a leak is a failing test. Bank text is not masked: it reaches a model only through `categorize` and `subscriptions` (see "Bank text").
 4. Everything the AI does is visible. Each tool call renders as a card, writes ask through the same dialogs the UI uses, and the UI refreshes after every write.
 5. No keys. The in-app chat runs through the Claude Code sign-in already on the machine. External clients bring their own model.
 
@@ -41,7 +41,7 @@ A plain array of tools, each a name, a title for clients to show (Portfolio, Net
 | `add_account` | `institutionId`, `address`, `name?` | the account; the model calls `sync` next | |
 | `rename_institution` | `institutionId`, `name` | the institution | idempotent |
 | `rename_account` | `accountId`, `name` | the account | idempotent |
-| `update_settings` | `currency?`, `privacy?` | settings | idempotent, open world |
+| `update_settings` | `currency` | settings; any other key is refused, since privacy mode is the user's alone | idempotent, open world |
 | `sync` | none | synced at | open world |
 | `categorize` | `answers` | saved, skipped, categories, kinds, merchants, examples, accounts, the next parties, left, next (see Categorize) | idempotent, not destructive |
 | `subscriptions` | `find?` | display currency, plans, unsettled charges, left, next (see Subscriptions check) | read-only |
@@ -52,9 +52,11 @@ Removing an institution or an account is in the app only (2026-11-01): it cannot
 ## Mask `src/ai/mask.ts`
 
 - Table `alias (placeholder, address, createdAt)`. Placeholders are sequential and opaque, `addr_7`, stable across conversations and clients, numbered by the insert itself inside the write, so two tool calls at once never collide.
-- Outbound, every tool result and every chat message is rewritten as its JSON text. A full address becomes its placeholder, creating an alias when new. A truncated form like `0xd8da…6045` becomes the placeholder of the one address it matches, otherwise `0x…`.
-- Inbound, tool inputs are rewritten the other way. An unknown placeholder is a tool error.
-- Tool errors are masked like results, and a 64-hex hash is matched before addresses and replaced by `0x…`, never aliased (step 0 of `foundation.md`). `entry.peer` is aliased like an address, the whole value whatever its form, and bech32 and base58 forms join the mask before the first tool that returns a `peer` ships (`foundation.md`, Later).
+- Outbound, every string in a tool result or a chat message is rewritten, keys included. A 0x address, a bech32 address (`bc1…`, `ltc1…`, `addr1…`, `cosmos1…`) and an `.eth` name become their placeholder, creating an alias when new, and come back in lower case, which is the same address. A truncated form like `0xd8da…6045` becomes the placeholder of the one address it matches, otherwise `0x…`.
+- Every other address becomes `addr_0` and is never stored, since `alias` does not hold case. It is told by its shape and not by its coin: 25 or more base58 characters in mixed case (Bitcoin, Solana, Tron, XRP, Dogecoin, Polkadot, Monero), 41 or more letters and digits without a break (Stellar, Algorand, Bitcoin Cash, a bare hash), or TON's 48 characters. Bank references are shorter and in one case, so they pass.
+- Inbound, tool inputs are rewritten the other way. An unknown placeholder is a tool error, `addr_0` included, so a rename never writes it over the address.
+- Tool errors are masked like results, and a longer 0x value, such as a hash, is matched before addresses and replaced by `0x…`, never aliased (step 0 of `foundation.md`). `entry.peer` is aliased like an address, the whole value whatever its form, before the first tool that returns a `peer` ships (`foundation.md`, Later).
+- Not masked: names a chain uses as an address, other than `.eth` (`alice.near`, `0.0.1234` on Hedera), and ICP principals. They reach a model only inside a name the user typed or bank text.
 - Values and amounts are not masked. The model sees your numbers, and Settings says so in one sentence.
 - Chat messages are stored masked and rendered unmasked, so transcripts on disk hold placeholders only.
 
@@ -193,6 +195,21 @@ A read tool can point at a `ui://` resource, an HTML page the client renders in 
 - One sentence: models see your balances and bank descriptions, never your addresses.
 - ChatGPT web has no entry on purpose: its connectors are called from OpenAI's cloud and cannot reach localhost. The ChatGPT desktop app shipped on 2026-07-09 is the Codex app renamed (`com.openai.codex`) and reads `~/.codex/config.toml`, so Codex connect reaches it in its Work and Codex modes, not Chat; the Apps row names it.
 
+## Access, planned
+
+Asked for by Dmytro on 2026-12-30, settled 2027-01-01: the person decides what an AI app may read and how exact, answers one request in Garner's own dialog, and sees what was sent. Only the table function and a Kit prototype exist (step 54a of `foundation.md`).
+
+- Two tables an AI can read: payments (dates by quarter, month or day; amounts in ranges or exact; payees by kind of business or by name; categories; accounts) and balances at the last month end (amounts; holdings as crypto or cash, or by name; accounts). Each column is off or at one step. Bank text has no column.
+- `table(view, rows, levels, today)` (`src/access/table.ts`) returns the finished table: rows alike at the chosen steps become one row with one sum. A tool may only ever query that result, never the rows, so nothing hidden can change a reply. The test holds this at every combination of steps.
+- A `flow` (payments) holds finished periods and keeps money in and out apart, a `stock` (balances) holds the last month end and nets. Otherwise a sum could be watched while it grows.
+- Ranges limit what is sent, not what can be worked out. They wear off once the AI knows the rest, as with a coin by name, whose price is public.
+- Full detail is a yes or no each, always exact: Net worth (every account and coin today, one total for each past day), Subscriptions and bills, Unsorted payments (`categorize`, with the bank's raw text) and Change accounts. `settings` and `update_settings` go.
+- Subscriptions and bills gives only payments that repeat: `plans`, without `find`, which returns any payment by a word of its name, and without `unsettled`, single payments that may renew. The cost: Check with AI can correct and cancel plans, but not add one Garner missed.
+- In the request everything asked starts switched on, at the step asked. It shows no sentence written by the AI, which a bank memo or a web page could steer. Categorize and Check with AI ask on their first run and every 30 days; Open in is not a yes, since nothing has checked the app's name by then. A name is cut at 40 characters, without control characters.
+- `access`, a database table that only grows, is read in order: `allowed` sets a step until its end, `refused` at or below that step ends it for good, `refused` above it changes nothing, and `asked` is an open question. So Stop never wears off, and asking for more never takes away what was allowed.
+- `trace`, a second one, keeps each call, with its exact text for 30 days and never in backups.
+- Open: the columns of both database tables, and what the new tools take and give.
+
 ## Not built, on purpose
 
 - A standalone MCP process on the database file. Second writer, no live refresh, a binary to ship.
@@ -200,7 +217,7 @@ A read tool can point at a `ui://` resource, an HTML page the client renders in 
 - The Claude Agent SDK. A Node library would tie the runner to a JS host, and a Rust host can spawn the CLI just as well.
 - Hooks or settings files for confirmations. The permission prompt tool does it over MCP.
 - Elicitation and tasks.
-- Masking numbers, hashed placeholders, a free-form query tool, multi-harness connectors.
+- Masking numbers in the existing tools (ranges are the table's own step, see Access), hashed placeholders, a free-form query tool, multi-harness connectors.
 
 ## Steps
 

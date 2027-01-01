@@ -61,7 +61,12 @@ export function KitSync() {
         <SidebarMock>
           <SyncCard sync={syncs[state]} onRetry={() => setState('running')} />
           {update && (
-            <UpdateCard update={{ state: 'available', version: '0.1.1' }} onAction={() => {}} />
+            <UpdateCard
+              update={{ state: 'available', version: '0.1.1' }}
+              onInstall={() => setUpdate(false)}
+              onRestart={() => setUpdate(false)}
+              onDownload={() => setUpdate(false)}
+            />
           )}
         </SidebarMock>
       </Card>

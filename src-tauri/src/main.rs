@@ -4,6 +4,7 @@ mod icons;
 mod mcp;
 mod menu;
 mod sql;
+mod update;
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSToolbar, NSWindow, NSWindowToolbarStyle, NSWorkspace};
@@ -61,7 +62,9 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(mcp::Relay::new(socket))
+        .manage(update::Found::default())
         .invoke_handler(tauri::generate_handler![
             sql::query,
             sql::batch,
@@ -74,11 +77,12 @@ fn main() {
             menu::menu,
             connect::links,
             connect::address,
-            connect::handoff
+            connect::handoff,
+            update::update_check,
+            update::update_install,
+            update::update_restart
         ])
         .setup(|app| {
-            let data = app.path().app_data_dir()?;
-            app.manage(sql::Sql::open(&data.join("garner.db"))?);
             app.manage(fetch::client()?);
             let home = match &app.config().build.dev_url {
                 Some(url) if tauri::is_dev() => url.clone(),

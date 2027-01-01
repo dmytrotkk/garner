@@ -16,7 +16,6 @@ import { Route as CryptoRouteImport } from './routes/crypto.tsx'
 import { Route as DiscoveryRouteImport } from './routes/discovery.tsx'
 import { Route as FiatRouteImport } from './routes/fiat.tsx'
 import { Route as MovementsRouteImport } from './routes/movements.tsx'
-import { Route as SettingsRouteImport } from './routes/settings.tsx'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions.tsx'
 import { Route as AccountsAccountIdRouteImport } from './routes/accounts.$accountId.tsx'
 import { Route as AssetsAssetIdRouteImport } from './routes/assets.$assetId.tsx'
@@ -25,6 +24,10 @@ import { Route as InstitutionsInstitutionIdRouteImport } from './routes/institut
 import { Route as KitIndexRouteImport } from './routes/kit.index.tsx'
 import { Route as KitEntryRouteImport } from './routes/kit.$entry.tsx'
 import { Route as MerchantsMerchantIdRouteImport } from './routes/merchants.$merchantId.tsx'
+import { Route as SettingsIndexRouteImport } from './routes/settings.index.tsx'
+import { Route as SettingsAboutRouteImport } from './routes/settings.about.tsx'
+import { Route as SettingsAiRouteImport } from './routes/settings.ai.tsx'
+import { Route as SettingsDiscoveryRouteImport } from './routes/settings.discovery.tsx'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -59,11 +62,6 @@ const FiatRoute = FiatRouteImport.update({
 const MovementsRoute = MovementsRouteImport.update({
   id: '/movements',
   path: '/movements',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SubscriptionsRoute = SubscriptionsRouteImport.update({
@@ -109,6 +107,26 @@ const MerchantsMerchantIdRoute = MerchantsMerchantIdRouteImport.update({
   path: '/merchants/$merchantId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsIndexRoute = SettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsAboutRoute = SettingsAboutRouteImport.update({
+  id: '/settings/about',
+  path: '/settings/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsAiRoute = SettingsAiRouteImport.update({
+  id: '/settings/ai',
+  path: '/settings/ai',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsDiscoveryRoute = SettingsDiscoveryRouteImport.update({
+  id: '/settings/discovery',
+  path: '/settings/discovery',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -118,7 +136,6 @@ export interface FileRoutesByFullPath {
   '/discovery': typeof DiscoveryRoute
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
-  '/settings': typeof SettingsRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
@@ -126,7 +143,11 @@ export interface FileRoutesByFullPath {
   '/institutions/$institutionId': typeof InstitutionsInstitutionIdRoute
   '/kit/$entry': typeof KitEntryRoute
   '/merchants/$merchantId': typeof MerchantsMerchantIdRoute
+  '/settings/about': typeof SettingsAboutRoute
+  '/settings/ai': typeof SettingsAiRoute
+  '/settings/discovery': typeof SettingsDiscoveryRoute
   '/kit/': typeof KitIndexRoute
+  '/settings/': typeof SettingsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -136,7 +157,6 @@ export interface FileRoutesByTo {
   '/discovery': typeof DiscoveryRoute
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
-  '/settings': typeof SettingsRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
@@ -144,7 +164,11 @@ export interface FileRoutesByTo {
   '/institutions/$institutionId': typeof InstitutionsInstitutionIdRoute
   '/kit/$entry': typeof KitEntryRoute
   '/merchants/$merchantId': typeof MerchantsMerchantIdRoute
+  '/settings/about': typeof SettingsAboutRoute
+  '/settings/ai': typeof SettingsAiRoute
+  '/settings/discovery': typeof SettingsDiscoveryRoute
   '/kit': typeof KitIndexRoute
+  '/settings': typeof SettingsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -155,7 +179,6 @@ export interface FileRoutesById {
   '/discovery': typeof DiscoveryRoute
   '/fiat': typeof FiatRoute
   '/movements': typeof MovementsRoute
-  '/settings': typeof SettingsRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/assets/$assetId': typeof AssetsAssetIdRoute
@@ -163,7 +186,11 @@ export interface FileRoutesById {
   '/institutions/$institutionId': typeof InstitutionsInstitutionIdRoute
   '/kit/$entry': typeof KitEntryRoute
   '/merchants/$merchantId': typeof MerchantsMerchantIdRoute
+  '/settings/about': typeof SettingsAboutRoute
+  '/settings/ai': typeof SettingsAiRoute
+  '/settings/discovery': typeof SettingsDiscoveryRoute
   '/kit/': typeof KitIndexRoute
+  '/settings/': typeof SettingsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -175,7 +202,6 @@ export interface FileRouteTypes {
     | '/discovery'
     | '/fiat'
     | '/movements'
-    | '/settings'
     | '/subscriptions'
     | '/accounts/$accountId'
     | '/assets/$assetId'
@@ -183,7 +209,11 @@ export interface FileRouteTypes {
     | '/institutions/$institutionId'
     | '/kit/$entry'
     | '/merchants/$merchantId'
+    | '/settings/about'
+    | '/settings/ai'
+    | '/settings/discovery'
     | '/kit/'
+    | '/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -193,7 +223,6 @@ export interface FileRouteTypes {
     | '/discovery'
     | '/fiat'
     | '/movements'
-    | '/settings'
     | '/subscriptions'
     | '/accounts/$accountId'
     | '/assets/$assetId'
@@ -201,7 +230,11 @@ export interface FileRouteTypes {
     | '/institutions/$institutionId'
     | '/kit/$entry'
     | '/merchants/$merchantId'
+    | '/settings/about'
+    | '/settings/ai'
+    | '/settings/discovery'
     | '/kit'
+    | '/settings'
   id:
     | '__root__'
     | '/'
@@ -211,7 +244,6 @@ export interface FileRouteTypes {
     | '/discovery'
     | '/fiat'
     | '/movements'
-    | '/settings'
     | '/subscriptions'
     | '/accounts/$accountId'
     | '/assets/$assetId'
@@ -219,7 +251,11 @@ export interface FileRouteTypes {
     | '/institutions/$institutionId'
     | '/kit/$entry'
     | '/merchants/$merchantId'
+    | '/settings/about'
+    | '/settings/ai'
+    | '/settings/discovery'
     | '/kit/'
+    | '/settings/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -230,7 +266,6 @@ export interface RootRouteChildren {
   DiscoveryRoute: typeof DiscoveryRoute
   FiatRoute: typeof FiatRoute
   MovementsRoute: typeof MovementsRoute
-  SettingsRoute: typeof SettingsRoute
   SubscriptionsRoute: typeof SubscriptionsRoute
   AccountsAccountIdRoute: typeof AccountsAccountIdRoute
   AssetsAssetIdRoute: typeof AssetsAssetIdRoute
@@ -238,7 +273,11 @@ export interface RootRouteChildren {
   InstitutionsInstitutionIdRoute: typeof InstitutionsInstitutionIdRoute
   KitEntryRoute: typeof KitEntryRoute
   MerchantsMerchantIdRoute: typeof MerchantsMerchantIdRoute
+  SettingsAboutRoute: typeof SettingsAboutRoute
+  SettingsAiRoute: typeof SettingsAiRoute
+  SettingsDiscoveryRoute: typeof SettingsDiscoveryRoute
   KitIndexRoute: typeof KitIndexRoute
+  SettingsIndexRoute: typeof SettingsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -290,13 +329,6 @@ declare module '@tanstack/react-router' {
       path: '/movements'
       fullPath: '/movements'
       preLoaderRoute: typeof MovementsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/subscriptions': {
@@ -355,6 +387,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MerchantsMerchantIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/': {
+      id: '/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof SettingsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/about': {
+      id: '/settings/about'
+      path: '/settings/about'
+      fullPath: '/settings/about'
+      preLoaderRoute: typeof SettingsAboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/ai': {
+      id: '/settings/ai'
+      path: '/settings/ai'
+      fullPath: '/settings/ai'
+      preLoaderRoute: typeof SettingsAiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/discovery': {
+      id: '/settings/discovery'
+      path: '/settings/discovery'
+      fullPath: '/settings/discovery'
+      preLoaderRoute: typeof SettingsDiscoveryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -366,7 +426,6 @@ const rootRouteChildren: RootRouteChildren = {
   DiscoveryRoute: DiscoveryRoute,
   FiatRoute: FiatRoute,
   MovementsRoute: MovementsRoute,
-  SettingsRoute: SettingsRoute,
   SubscriptionsRoute: SubscriptionsRoute,
   AccountsAccountIdRoute: AccountsAccountIdRoute,
   AssetsAssetIdRoute: AssetsAssetIdRoute,
@@ -374,7 +433,11 @@ const rootRouteChildren: RootRouteChildren = {
   InstitutionsInstitutionIdRoute: InstitutionsInstitutionIdRoute,
   KitEntryRoute: KitEntryRoute,
   MerchantsMerchantIdRoute: MerchantsMerchantIdRoute,
+  SettingsAboutRoute: SettingsAboutRoute,
+  SettingsAiRoute: SettingsAiRoute,
+  SettingsDiscoveryRoute: SettingsDiscoveryRoute,
   KitIndexRoute: KitIndexRoute,
+  SettingsIndexRoute: SettingsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

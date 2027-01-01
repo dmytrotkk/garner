@@ -1,0 +1,24 @@
+{
+  "title": "Garner",
+  "icon": "src-tauri/icons/icon.icns",
+  "background": "src-tauri/dmg/background.png",
+  "icon-size": 128,
+  "text-size": 13,
+  "format": "UDZO",
+  "filesystem": "HFS+",
+  "window": {
+    "position": { "x": 200, "y": 200 },
+    "size": { "width": 660, "height": 432 }
+  },
+  "contents": [
+    {
+      "x": 180,
+      "y": 190,
+      "type": "file",
+      "path": "src-tauri/target/release/bundle/macos/Garner.app"
+    },
+    { "x": 480, "y": 190, "type": "link", "path": "/Applications" },
+    { "x": 180, "y": 600, "type": "position", "path": ".background.tiff" },
+    { "x": 480, "y": 600, "type": "position", "path": ".VolumeIcon.icns" }
+  ]
+}

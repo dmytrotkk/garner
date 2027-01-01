@@ -2,23 +2,27 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useMemo } from 'react'
 import { Button } from '../ui/button.tsx'
 import { Page } from '../ui/page.tsx'
-import { chainedOf, chainOf, cryptoBoardOf } from './-board.ts'
+import { chainedOf, chainOf, cryptoBoardOf, extraOf } from './-board.ts'
 import { root } from './-data.ts'
+import { early } from './-early.ts'
 import { ask } from './-layer.ts'
 import { crypto, Tiles, tilesOf } from './-tiles.tsx'
 
 export const Route = createFileRoute('/crypto')({
-  loader: ({ context: { db }, parentMatchPromise }) => chainedOf(db, parentMatchPromise),
+  loader: async ({ context: { db }, parentMatchPromise }) =>
+    early
+      ? chainedOf(db, parentMatchPromise)
+      : { ...(await extraOf(db, parentMatchPromise)), onchain: undefined },
   component: Crypto,
 })
 
 function Crypto() {
   const data = root.useLoaderData()
   const loaded = Route.useLoaderData()
-  const board = useMemo(
-    () => ({ ...cryptoBoardOf(data, loaded, Date.now()), chain: chainOf(data, loaded.onchain) }),
-    [data, loaded],
-  )
+  const board = useMemo(() => {
+    const bare = cryptoBoardOf(data, loaded, Date.now())
+    return loaded.onchain === undefined ? bare : { ...bare, chain: chainOf(data, loaded.onchain) }
+  }, [data, loaded])
 
   return (
     <Page

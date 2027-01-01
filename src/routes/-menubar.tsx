@@ -3,9 +3,11 @@ import { Menu, MenuItem, Submenu } from '@tauri-apps/api/menu'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { title } from '../core/format.ts'
+import type { Updates } from '../data/host.ts'
 import type { Command } from '../ui/command.ts'
 import { pages } from './-commands.tsx'
 import { search, useLayer } from './-layer.ts'
+import { look } from './-update.tsx'
 import { toggleSidebar, useSidebar, useTrail } from './-window.tsx'
 
 type Bar = {
@@ -37,7 +39,7 @@ const shown = (action: () => unknown) => () => {
   return reveal()
 }
 
-async function build(pick: (id: string) => Command | undefined, router: Router) {
+async function build(pick: (id: string) => Command | undefined, router: Router, updates: Updates) {
   const run = (id: string) => pick(id)?.run()
   const label = (id: string) => {
     const command = pick(id)
@@ -78,6 +80,7 @@ async function build(pick: (id: string) => Command | undefined, router: Router) 
       text: 'Garner',
       items: [
         { item: { About: null }, text: 'About Garner' },
+        { text: 'Check for Updates…', action: shown(() => look(updates)) },
         { item: 'Separator' },
         settings,
         { item: 'Separator' },
@@ -150,7 +153,7 @@ async function build(pick: (id: string) => Command | undefined, router: Router) 
   }
 }
 
-export function MenuBar({ commands }: { commands: readonly Command[] }) {
+export function MenuBar({ commands, updates }: { commands: readonly Command[]; updates: Updates }) {
   const router = useRouter()
   const layer = useLayer()
   const open = useSidebar()
@@ -160,7 +163,7 @@ export function MenuBar({ commands }: { commands: readonly Command[] }) {
 
   useEffect(() => {
     let gone = false
-    build((id) => pick(id), router).then(async (built) => {
+    build((id) => pick(id), router, updates).then(async (built) => {
       if (gone) return built.menu.close()
       await built.menu.setAsAppMenu()
       await built.windows.setAsWindowsMenuForNSApp()
@@ -170,7 +173,7 @@ export function MenuBar({ commands }: { commands: readonly Command[] }) {
     return () => {
       gone = true
     }
-  }, [router])
+  }, [router, updates])
 
   const privacy = commands.find(({ id }) => id === 'privacy')?.label
   const free = layer.kind !== 'prompt'

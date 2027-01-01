@@ -12,8 +12,7 @@ export type Listing = Place & { state: 'listing'; from: number }
 export type Crawl = Listing | (Place & { state: 'listed'; through: number; held: Balances })
 
 type Landing =
-  | { type: 'batch'; through: number }
-  | { type: 'settle'; through: number; held: Balances }
+  { type: 'batch'; through: number } | { type: 'settle'; through: number; held: Balances }
 
 type Event = Landing | { type: 'again' }
 

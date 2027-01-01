@@ -4,5 +4,13 @@
     "resources": {
       "target/Credits.rtf": "Credits.rtf"
     }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://garner.money/latest.json",
+        "https://github.com/dmytrotkk/garner/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

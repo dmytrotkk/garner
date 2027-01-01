@@ -10,8 +10,7 @@ export type Sql = {
 }
 
 export type Reply =
-  | { type: 'body'; body: unknown }
-  | { type: 'status'; status: number; retryAfter: string | null }
+  { type: 'body'; body: unknown } | { type: 'status'; status: number; retryAfter: string | null }
 
 export type Transport = (provider: Provider, path: `/${string}`, body?: unknown) => Promise<Reply>
 
@@ -37,6 +36,13 @@ export type Host = Sql & {
   links: (connect: boolean) => Promise<Link[]>
   address: () => Promise<string>
   handoff: (url: Handoff) => Promise<void>
+}
+
+export type Updates = {
+  version: () => Promise<string>
+  check: () => Promise<string | null>
+  install: (progress: (done: number) => void) => Promise<void>
+  restart: () => Promise<void>
 }
 
 export type Frame = { id: number } & (

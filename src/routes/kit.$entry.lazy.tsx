@@ -20,6 +20,7 @@ import { Page, Section } from '../ui/page.tsx'
 import { Table } from '../ui/table.tsx'
 import { Tooltip } from '../ui/tooltip.tsx'
 import type { Entry } from './-kit.tsx'
+import { KitAccess } from './-kit-access.tsx'
 import { KitBrand } from './-kit-brand.tsx'
 import { KitCertificate } from './-kit-certificate.tsx'
 import { KitChartStyle } from './-kit-charts.tsx'
@@ -255,6 +256,7 @@ const pages: Record<Entry['id'], ComponentType> = {
   discovery: KitDiscovery,
   run: KitRun,
   merchants: KitMerchants,
+  access: KitAccess,
   'paper-objects': KitPaperObjects,
   'paper-materials': KitPaperMaterials,
   'paper-receipt': KitReceipt,

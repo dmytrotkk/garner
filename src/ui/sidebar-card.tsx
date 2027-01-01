@@ -1,15 +1,15 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 
 type Props = {
   face: { mark: ReactNode } | { picture: string }
   title: string
   caption: string
   failed: boolean
-  action?: { label: string; run: () => void } | undefined
+  actions: readonly { label: string; run: () => void }[]
   progress?: number
 }
 
-export function SidebarCard({ face, title, caption, failed, action, progress }: Props) {
+export function SidebarCard({ face, title, caption, failed, actions, progress }: Props) {
   return (
     <div className="sidebar-card flex flex-col gap-2 rounded-sheet bg-fill p-2">
       <div className="flex gap-2.5">
@@ -33,15 +33,20 @@ export function SidebarCard({ face, title, caption, failed, action, progress }: 
           </span>
         </span>
       </div>
-      {action && (
-        <span className="glass flex h-7 rounded-glass text-ink">
-          <button
-            type="button"
-            onClick={action.run}
-            className="flex flex-1 items-center justify-center rounded-glass bg-clip-content p-0.5 font-medium text-body hover:bg-fill active:bg-ink/12"
-          >
-            {action.label}
-          </button>
+      {actions.length > 0 && (
+        <span className="glass flex h-7 items-center rounded-glass text-ink">
+          {actions.map(({ label, run }, index) => (
+            <Fragment key={label}>
+              {index > 0 && <span data-divider className="h-4 w-px bg-ink/25" />}
+              <button
+                type="button"
+                onClick={run}
+                className="flex h-full flex-1 items-center justify-center rounded-glass bg-clip-content p-0.5 font-medium text-body hover:bg-fill active:bg-ink/12"
+              >
+                {label}
+              </button>
+            </Fragment>
+          ))}
         </span>
       )}
       {progress !== undefined && (

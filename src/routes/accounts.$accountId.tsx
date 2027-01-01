@@ -18,6 +18,7 @@ import { Cashflow } from './-cashflow.tsx'
 import { accountCommands, holdingCommands } from './-commands.tsx'
 import { root } from './-data.ts'
 import { Included } from './-discovery.tsx'
+import { early } from './-early.ts'
 import { chain, placed } from './-holdings.tsx'
 import { faceOf } from './-institutions.tsx'
 import { code, Money, sum } from './-money.tsx'
@@ -147,7 +148,7 @@ function AccountPage() {
           })}
         />
       </Section>
-      {account.kind === 'evm' && readable(account.address) && (
+      {early && account.kind === 'evm' && readable(account.address) && (
         <Section
           title="Discovery"
           action={

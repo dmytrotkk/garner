@@ -1,5 +1,6 @@
+import { getVersion } from '@tauri-apps/api/app'
 import { Channel, invoke } from '@tauri-apps/api/core'
-import type { Frame, Host, Relay } from '../host.ts'
+import type { Frame, Host, Relay, Updates } from '../host.ts'
 
 const call = <Result>(command: string, args: Record<string, unknown> = {}) =>
   invoke<Result>(command, args).catch((reason) => {
@@ -11,6 +12,17 @@ type Menu = (
   at: { x: number; y: number },
   pick: (index: number) => void,
 ) => Promise<void>
+
+export const updates: Updates = {
+  version: getVersion,
+  check: () => call('update_check'),
+  install: (progress) => {
+    const channel = new Channel<number>()
+    channel.onmessage = progress
+    return call('update_install', { progress: channel })
+  },
+  restart: () => call('update_restart'),
+}
 
 export const tauri: Host & Relay & { menu: Menu } = {
   query: (statement) => call('query', { statement }),

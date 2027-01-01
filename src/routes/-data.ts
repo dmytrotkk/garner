@@ -3,6 +3,7 @@ import { cancel } from '../data/discovery.ts'
 import { routescan } from '../data/explorers/routescan.ts'
 import { fail, refresh } from '../data/refresh.ts'
 import { type Currency, setCurrency, setSetting } from '../data/settings.ts'
+import { watch } from '../data/updates.ts'
 
 export const root = getRouteApi('__root__')
 
@@ -13,7 +14,7 @@ export function useSync() {
 }
 
 export function useSettings() {
-  const { db, fetch } = root.useRouteContext()
+  const { db, fetch, updates } = root.useRouteContext()
   const { currency } = root.useLoaderData()
   const router = useRouter()
   const sync = useSync()
@@ -26,6 +27,11 @@ export function useSettings() {
       if (!on) cancel()
       await db.write(setSetting('explorer', on ? routescan.id : null))
       await router.invalidate()
+    },
+    updateCheck: async (value: boolean) => {
+      await db.write(setSetting('updateCheck', value))
+      await router.invalidate()
+      if (updates) await watch(db, updates)
     },
     currency: async (value: Currency) => {
       if (value === currency) return

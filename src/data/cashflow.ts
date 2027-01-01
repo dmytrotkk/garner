@@ -9,8 +9,7 @@ export type Grain = 'month' | 'quarter' | 'year'
 export type Range = { from: Month; to: Month }
 
 export type Scope =
-  | { kind: 'institution'; institutionId: string }
-  | { kind: 'account'; accountId: string }
+  { kind: 'institution'; institutionId: string } | { kind: 'account'; accountId: string }
 
 export type Ref =
   | { kind: 'category'; categoryId: string }

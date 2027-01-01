@@ -71,7 +71,7 @@ type Token = {
 
 type Setting = { key: string; value: string; updatedAt: number }
 
-type Alias = { placeholder: string; address: Address; createdAt: number }
+type Alias = { placeholder: string; address: string; createdAt: number }
 
 export type Import = { id: string; name: string; raw: string; tickers: string; accounts: string }
 

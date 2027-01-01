@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useRef } from 'react'
+import { type ReactNode, useContext, useEffect, useRef } from 'react'
 import { store } from '../core/store.ts'
-import { type Noticed, Notices } from './notices.tsx'
+import { type Noticed, Notices, SharedNotices } from './notices.tsx'
 import { Scroller } from './scroller.tsx'
 
 type Props = {
@@ -47,8 +47,9 @@ export function Headline() {
   )
 }
 
-export function Page({ title, lead, action, narrow, empty, notices, children }: Props) {
+export function Page({ title, lead, action, narrow, empty, notices = [], children }: Props) {
   const header = useHeadline(title)
+  const shared = useContext(SharedNotices)
   return (
     <Scroller>
       <div
@@ -62,7 +63,7 @@ export function Page({ title, lead, action, narrow, empty, notices, children }: 
           {action}
         </header>
         {empty ? <p className="text-dim">{empty}</p> : children}
-        {notices && <Notices items={notices} />}
+        <Notices items={[...notices, ...shared]} />
       </div>
     </Scroller>
   )

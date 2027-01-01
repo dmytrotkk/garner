@@ -25,8 +25,7 @@ export const parsers: readonly Parser[] = [revolut, santander, activobank]
 const currencies = new Set(Intl.supportedValuesOf('currency'))
 
 type Target =
-  | { state: 'account'; accountId: string }
-  | { state: 'new'; accountId: string; name: string }
+  { state: 'account'; accountId: string } | { state: 'new'; accountId: string; name: string }
 export type Route = Readonly<Record<string, Target>>
 
 type File = {

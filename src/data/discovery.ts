@@ -152,8 +152,7 @@ export function next(job: Job, event: Event): Job {
 }
 
 type Work =
-  | { kind: 'list'; crawl: Listing }
-  | { kind: 'load'; chain: number; touches: readonly Touched[] }
+  { kind: 'list'; crawl: Listing } | { kind: 'load'; chain: number; touches: readonly Touched[] }
 
 type View = {
   crawls: readonly Crawl[]

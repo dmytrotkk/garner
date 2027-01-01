@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 
-type GroupProps = { label: string; note?: string; children: ReactNode }
+type GroupProps = { label?: string; note?: string; children: ReactNode }
 
 export function SettingsGroup({ label, note, children }: GroupProps) {
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-dim">{label}</h2>
+      {label && <h2 className="text-dim">{label}</h2>}
       <div className="flex flex-col rounded-surface border border-line bg-surface px-3">
         {children}
       </div>
